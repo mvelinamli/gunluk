@@ -1,7 +1,7 @@
 const URL_PATTERN = /(?:https?:\/\/|ftp:\/\/|mailto:|file:\/\/|www\.[a-z0-9-]+(?:\.[a-z0-9-]+)+)/i;
 const MARKDOWN_LINK_OR_IMAGE_PATTERN = /!?\[[^\]]*\]\(\s*[^)\s]+(?:\s+"[^"]*")?\s*\)/i;
 const HTML_EMBED_PATTERN = /<\s*(?:a|img|iframe|video|audio|source|embed|object|svg|script|link)\b[^>]*>/i;
-const DATA_URI_PATTERN = /data:(?:image|video|audio|text\/html|application)\/[a-z0-9.+-]+;base64,/i;
+const DATA_URI_PATTERN = /data:(?:(?:image|video|audio|application)\/[a-z0-9.+-]+|text\/html);base64,/i;
 
 export function validatePlainTextInput(text: string): { valid: boolean; reason?: string } {
   if (DATA_URI_PATTERN.test(text)) {

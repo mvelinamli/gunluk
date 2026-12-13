@@ -60,6 +60,17 @@ describe('textOnly utils', () => {
         }
       });
 
+      it('rejects base64 data URIs for text/html regardless of case', () => {
+        expect(validatePlainTextInput('data:text/html;base64,PGgxPg==')).toEqual({
+          valid: false,
+          reason: REASONS.dataUri,
+        });
+        expect(validatePlainTextInput('DATA:TEXT/HTML;BASE64,')).toEqual({
+          valid: false,
+          reason: REASONS.dataUri,
+        });
+      });
+
       it('matches data URIs case-insensitively', () => {
         expect(validatePlainTextInput('DATA:IMAGE/JPEG;BASE64,/9j/4AAQ')).toEqual({
           valid: false,
