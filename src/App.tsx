@@ -21,6 +21,7 @@ import {
   shiftDateKey,
   TURKISH_MONTHS,
 } from './utils/date';
+import { useIsCompact } from './utils/useIsCompact';
 import type { AuthStatus, JournalEntry } from './types/journal';
 
 export function App() {
@@ -42,6 +43,29 @@ export function App() {
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const isCompact = useIsCompact();
+
+  // Android geri tuşu: açık olan en üstteki katmanı kapat; kapatılacak bir şey yoksa
+  // olay işlenmeden kalır ve uygulama simge durumuna alınır.
+  useEffect(() => {
+    const onBack = (event: Event) => {
+      if (document.querySelector('dialog.confirm-dialog[open]')) {
+        return;
+      }
+      if (searchOpen) {
+        setSearchOpen(false);
+      } else if (settingsOpen) {
+        setSettingsOpen(false);
+      } else if (entryPageState.open) {
+        setEntryPageState((prev) => ({ ...prev, open: false }));
+      } else {
+        return;
+      }
+      event.preventDefault();
+    };
+    window.addEventListener('gunluk:back', onBack);
+    return () => window.removeEventListener('gunluk:back', onBack);
+  }, [searchOpen, settingsOpen, entryPageState.open]);
 
   const loadEntries = useCallback(async () => {
     const list = await window.journalApi.journal.list();
@@ -230,6 +254,9 @@ export function App() {
     );
   }
 
+  // Telefonda ay/hafta ızgarası yalnızca işaret gösterir; seçili günün notları altında listelenir.
+  const showCompactDayList = isCompact && (calendarMode === 'month' || calendarMode === 'week');
+
   const headerTitle =
     calendarMode === 'year' ? (
       <span className="cal-title-bold">{viewMonthYear.year}</span>
@@ -247,15 +274,17 @@ export function App() {
       <header className={`cal-topbar ${status.platform === 'darwin' ? 'is-mac' : ''}`}>
         <div className="cal-topbar-left">
           <div className="cal-pill-group">
-            <button
-              type="button"
-              className={`cal-pill-icon ${showDaySidebar ? 'is-active' : ''}`}
-              onClick={() => setShowDaySidebar((prev) => !prev)}
-              title="Seçili gün listesini göster/gizle"
-              aria-label="Seçili gün listesini göster/gizle"
-            >
-              <PanelRight size={16} />
-            </button>
+            {!isCompact && (
+              <button
+                type="button"
+                className={`cal-pill-icon ${showDaySidebar ? 'is-active' : ''}`}
+                onClick={() => setShowDaySidebar((prev) => !prev)}
+                title="Seçili gün listesini göster/gizle"
+                aria-label="Seçili gün listesini göster/gizle"
+              >
+                <PanelRight size={16} />
+              </button>
+            )}
             <button
               type="button"
               className="cal-pill-icon"
@@ -355,7 +384,15 @@ export function App() {
         </div>
       </div>
 
-      <main className={`cal-workspace ${showDaySidebar ? 'with-sidebar' : ''}`}>
+      <main
+        className={[
+          'cal-workspace',
+          showDaySidebar && !isCompact && 'with-sidebar',
+          showCompactDayList && 'with-day-list',
+        ]
+          .filter(Boolean)
+          .join(' ')}
+      >
         <CalendarView
           mode={calendarMode}
           viewYear={viewMonthYear.year}
@@ -391,7 +428,25 @@ export function App() {
           }}
         />
 
-        {showDaySidebar && (
+        {showCompactDayList && (
+          <CalendarView
+            mode="day"
+            viewYear={viewMonthYear.year}
+            viewMonth={viewMonthYear.month}
+            selectedDate={selectedDate}
+            entriesByDate={entriesByDate}
+            onSelectDate={setSelectedDate}
+            onOpenEntry={(entry) =>
+              setEntryPageState({ open: true, dateKey: entry.date, entry, mode: 'read' })
+            }
+            onCreateForDate={(dateKey) =>
+              setEntryPageState({ open: true, dateKey, entry: null, mode: 'create' })
+            }
+            onSelectMonthFromYear={() => undefined}
+          />
+        )}
+
+        {showDaySidebar && !isCompact && (
           <aside className="cal-sidebar-drawer">
             <DayPanel
               selectedDate={selectedDate}
@@ -427,6 +482,7 @@ export function App() {
         open={settingsOpen}
         status={status}
         onUpdateStatus={setStatus}
+        onEntriesChanged={() => void loadEntries()}
         onClose={() => setSettingsOpen(false)}
       />
     </div>

@@ -9,16 +9,22 @@ import {
   generateDataKey,
   generateSalt,
 } from './crypto';
-import { sanitizePlainText, validatePlainText } from './textGuard';
+import {
+  DATE_KEY_REGEX,
+  ImportResult,
+  JournalEntry,
+  buildVaultBundle,
+  formatEntriesAsPlainText,
+  getLocalDateKey,
+  mergeEntries,
+  normalizeEntryInput,
+  parseVaultBundle,
+  parseVaultEntries,
+  sortEntries,
+} from './vaultCore';
 
-export interface JournalEntry {
-  id: string;
-  date: string; // YYYY-MM-DD (local date)
-  title: string;
-  body: string;
-  createdAt: string; // ISO 8601
-  updatedAt: string; // ISO 8601
-}
+export { getLocalDateKey };
+export type { ImportResult, JournalEntry };
 
 export interface VaultMeta {
   version: number;
@@ -33,15 +39,6 @@ export interface BiometricBridge {
   isAvailable: () => boolean;
   protectSecret: (secretHex: string) => string;
   unprotectSecret: (protectedBase64: string) => string;
-}
-
-const DATE_KEY_REGEX = /^\d{4}-\d{2}-\d{2}$/;
-
-export function getLocalDateKey(now = new Date()): string {
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, '0');
-  const day = String(now.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
 }
 
 function writeFileAtomic(filePath: string, content: string): void {
@@ -105,8 +102,7 @@ export class JournalStorage {
     const raw = fs.readFileSync(this.vaultPath, 'utf8');
     const payload = JSON.parse(raw) as EncryptedPayload;
     const decrypted = decryptWithKey(payload, key);
-    const parsed = JSON.parse(decrypted) as { entries?: JournalEntry[] };
-    return Array.isArray(parsed.entries) ? parsed.entries : [];
+    return parseVaultEntries(decrypted);
   }
 
   setup(password: string, enableBiometric = false): void {
@@ -265,35 +261,12 @@ export class JournalStorage {
 
   listEntries(): JournalEntry[] {
     const key = this.requireUnlocked();
-    const entries = this.readEntries(key);
-    return entries.sort((a, b) => {
-      if (a.date !== b.date) {
-        return b.date.localeCompare(a.date);
-      }
-      return b.createdAt.localeCompare(a.createdAt);
-    });
+    return sortEntries(this.readEntries(key));
   }
 
   createEntry(input: { date?: string; title: string; body: string }): JournalEntry {
     const key = this.requireUnlocked();
-    const title = sanitizePlainText(input.title).trim();
-    const body = sanitizePlainText(input.body).trim();
-
-    if (!title) {
-      throw new Error('Başlık boş bırakılamaz.');
-    }
-    if (!body) {
-      throw new Error('Günlük gövdesi boş bırakılamaz.');
-    }
-
-    const titleCheck = validatePlainText(title);
-    if (!titleCheck.valid) {
-      throw new Error(titleCheck.reason);
-    }
-    const bodyCheck = validatePlainText(body);
-    if (!bodyCheck.valid) {
-      throw new Error(bodyCheck.reason);
-    }
+    const { title, body } = normalizeEntryInput(input);
 
     const now = new Date();
     const entryDate = input.date && DATE_KEY_REGEX.test(input.date) ? input.date : getLocalDateKey(now);
@@ -316,24 +289,7 @@ export class JournalStorage {
 
   updateEntry(input: { id: string; title: string; body: string }): JournalEntry {
     const key = this.requireUnlocked();
-    const title = sanitizePlainText(input.title).trim();
-    const body = sanitizePlainText(input.body).trim();
-
-    if (!title) {
-      throw new Error('Başlık boş bırakılamaz.');
-    }
-    if (!body) {
-      throw new Error('Günlük gövdesi boş bırakılamaz.');
-    }
-
-    const titleCheck = validatePlainText(title);
-    if (!titleCheck.valid) {
-      throw new Error(titleCheck.reason);
-    }
-    const bodyCheck = validatePlainText(body);
-    if (!bodyCheck.valid) {
-      throw new Error(bodyCheck.reason);
-    }
+    const { title, body } = normalizeEntryInput(input);
 
     const entries = this.readEntries(key);
     const index = entries.findIndex((item) => item.id === input.id);
@@ -363,22 +319,41 @@ export class JournalStorage {
   }
 
   exportPlainText(): string {
-    const entries = this.listEntries();
-    if (entries.length === 0) {
-      return 'Günlük henüz boş.';
+    return formatEntriesAsPlainText(this.listEntries());
+  }
+
+  /** Kasanın tamamını, başka bir cihaza taşınabilecek tek bir şifreli dosya olarak verir. */
+  exportBundle(): string {
+    this.requireUnlocked();
+    const meta = this.getMeta();
+    if (!meta) {
+      throw new Error('Günlük kasası bulunamadı.');
     }
-    return entries
-      .map((entry) => {
-        const created = new Date(entry.createdAt).toLocaleString('tr-TR');
-        return [
-          `========================================`,
-          `Tarih: ${entry.date} (Yazılma: ${created})`,
-          `Başlık: ${entry.title}`,
-          `----------------------------------------`,
-          entry.body,
-          ``,
-        ].join('\n');
-      })
-      .join('\n');
+    const vault = JSON.parse(fs.readFileSync(this.vaultPath, 'utf8')) as EncryptedPayload;
+    return JSON.stringify(buildVaultBundle(meta.salt, meta.wrappedKey, vault));
+  }
+
+  /**
+   * Başka bir cihazdan dışa aktarılmış kasa dosyasını, o kasanın parolasıyla çözer ve
+   * kayıtlarını bu kasayla birleştirir. Bu kasanın parolası ve anahtarı değişmez.
+   */
+  importBundle(raw: string, bundlePassword: string): ImportResult {
+    const key = this.requireUnlocked();
+    const bundle = parseVaultBundle(raw);
+
+    let incoming: JournalEntry[];
+    try {
+      const kek = deriveKey(bundlePassword, Buffer.from(bundle.salt, 'hex'));
+      const bundleKey = Buffer.from(decryptWithKey(bundle.wrappedKey, kek), 'hex');
+      incoming = parseVaultEntries(decryptWithKey(bundle.vault, bundleKey));
+    } catch {
+      throw new Error('Kasa dosyası çözülemedi. Dosyanın parolasını kontrol edin.');
+    }
+
+    const { entries, result } = mergeEntries(this.readEntries(key), incoming);
+    if (result.added > 0 || result.updated > 0) {
+      this.writeEntries(entries, key);
+    }
+    return result;
   }
 }

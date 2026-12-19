@@ -2,19 +2,13 @@
   color-scheme: light dark;
 
   /* Liquid Glass Ambient Canvas & Translucent Surfaces */
-  --bg-canvas: light-dark(
+  /* Gradyan ve gölgelerde light-dark() yalnızca en yeni tarayıcı motorlarında çalışır;
+     mobil WebView uyumluluğu için koyu tema değerleri aşağıdaki @media bloğundadır. */
+  --bg-canvas:
     radial-gradient(circle at 12% 14%, rgba(255, 198, 178, 0.45) 0%, transparent 45%),
-    radial-gradient(circle at 14% 16%, rgba(160, 65, 45, 0.25) 0%, transparent 46%)
-  ),
-  light-dark(
     radial-gradient(circle at 86% 18%, rgba(182, 214, 255, 0.45) 0%, transparent 44%),
-    radial-gradient(circle at 84% 20%, rgba(46, 94, 168, 0.24) 0%, transparent 44%)
-  ),
-  light-dark(
     radial-gradient(circle at 55% 88%, rgba(232, 212, 255, 0.38) 0%, transparent 50%),
-    radial-gradient(circle at 55% 88%, rgba(92, 58, 140, 0.2) 0%, transparent 50%)
-  ),
-  light-dark(#f2f4f8, #121316);
+    #f2f4f8;
 
   --glass-bg: light-dark(rgba(255, 255, 255, 0.62), rgba(34, 35, 40, 0.62));
   --glass-bg-strong: light-dark(rgba(255, 255, 255, 0.78), rgba(40, 41, 47, 0.78));
@@ -26,18 +20,9 @@
 
   --glass-border: light-dark(rgba(255, 255, 255, 0.72), rgba(255, 255, 255, 0.14));
   --glass-grid-line: light-dark(rgba(28, 32, 42, 0.08), rgba(255, 255, 255, 0.09));
-  --glass-specular: light-dark(
-    inset 0 1px 0 rgba(255, 255, 255, 0.85),
-    inset 0 1px 0 rgba(255, 255, 255, 0.16)
-  );
-  --glass-shadow: light-dark(
-    0 10px 32px rgba(24, 30, 48, 0.08),
-    0 14px 36px rgba(0, 0, 0, 0.45)
-  );
-  --glass-pill-shadow: light-dark(
-    0 2px 8px rgba(20, 25, 40, 0.07),
-    0 3px 10px rgba(0, 0, 0, 0.35)
-  );
+  --glass-specular: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --glass-shadow: 0 10px 32px rgba(24, 30, 48, 0.08);
+  --glass-pill-shadow: 0 2px 8px rgba(20, 25, 40, 0.07);
 
   --bg-input: light-dark(rgba(255, 255, 255, 0.68), rgba(24, 25, 30, 0.65));
   --border-input: light-dark(rgba(28, 32, 42, 0.14), rgba(255, 255, 255, 0.16));
@@ -65,6 +50,19 @@
 
   font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Inter, sans-serif;
   accent-color: var(--accent);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg-canvas:
+      radial-gradient(circle at 14% 16%, rgba(160, 65, 45, 0.25) 0%, transparent 46%),
+      radial-gradient(circle at 84% 20%, rgba(46, 94, 168, 0.24) 0%, transparent 44%),
+      radial-gradient(circle at 55% 88%, rgba(92, 58, 140, 0.2) 0%, transparent 50%),
+      #121316;
+    --glass-specular: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+    --glass-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+    --glass-pill-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
+  }
 }
 
 *,
@@ -1475,4 +1473,304 @@ dialog.modal-dialog::backdrop {
 
 .settings-password-form button {
   align-self: flex-start;
+}
+
+.settings-import-form {
+  margin-top: 10px;
+}
+
+/* Takvim hücresinde "bu günde not var" işareti; yalnızca telefon düzeninde görünür */
+.cal-cell-dot {
+  display: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex-shrink: 0;
+}
+
+/* Uzun pencereler küçük ekranlarda kendi içinde kaysın */
+dialog.modal-dialog {
+  max-height: calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+}
+
+dialog.modal-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+dialog.modal-dialog .modal-card {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  min-height: 0;
+}
+
+/* Çentik / ana ekran çubuğu olan cihazlarda güvenli alanlar (masaüstünde 0'dır) */
+.lock-screen {
+  padding-top: calc(24px + env(safe-area-inset-top));
+  padding-bottom: calc(24px + env(safe-area-inset-bottom));
+}
+
+.cal-topbar,
+.fullscreen-entry-topbar {
+  padding-top: calc(10px + env(safe-area-inset-top));
+}
+
+.cal-workspace {
+  margin-bottom: calc(12px + env(safe-area-inset-bottom));
+}
+
+.fullscreen-entry-main {
+  padding-bottom: calc(24px + env(safe-area-inset-bottom));
+}
+
+/* ------------------------------------------------------------------ */
+/* Telefon düzeni (src/utils/useIsCompact.ts ile aynı kırılma noktası) */
+/* ------------------------------------------------------------------ */
+@media (max-width: 720px) {
+  html,
+  body,
+  #root {
+    height: 100dvh;
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* iOS, 16px'ten küçük yazı tipli alanlara odaklanınca sayfayı yakınlaştırır */
+  input,
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
+
+  .btn,
+  .icon-btn {
+    min-height: 40px;
+  }
+
+  .btn-sm {
+    min-height: 36px;
+  }
+
+  .lock-card {
+    padding: 24px 20px;
+  }
+
+  /* Üst çubuk: araçlar üstte, görünüm seçici tam genişlikte altta */
+  .cal-topbar,
+  .cal-topbar.is-mac {
+    grid-template-columns: 1fr auto;
+    row-gap: 10px;
+    padding-left: calc(12px + env(safe-area-inset-left));
+    padding-right: calc(12px + env(safe-area-inset-right));
+  }
+
+  .cal-pill-group {
+    transform: none;
+  }
+
+  .cal-pill-icon,
+  .cal-circle-btn {
+    min-width: 40px;
+    min-height: 40px;
+  }
+
+  .cal-segmented {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    display: flex;
+  }
+
+  .cal-segment-btn {
+    flex: 1;
+    min-height: 34px;
+  }
+
+  .cal-subheader {
+    padding: 2px 14px 8px;
+    gap: 8px;
+  }
+
+  .cal-main-title {
+    font-size: 21px;
+    min-width: 0;
+  }
+
+  .cal-nav-pill {
+    flex-shrink: 0;
+  }
+
+  .cal-nav-arrow,
+  .cal-nav-today {
+    min-height: 36px;
+  }
+
+  .cal-workspace {
+    margin: 0 8px calc(8px + env(safe-area-inset-bottom));
+    flex-direction: column;
+  }
+
+  /* Ay ve hafta ızgarası: not başlıkları yerine işaret noktası */
+  .cal-workspace.with-day-list .cal-month-surface {
+    flex: 0 0 auto;
+    border-bottom: 1px solid var(--glass-grid-line);
+  }
+
+  .cal-weekday-col {
+    padding: 6px 0;
+    justify-content: center;
+    text-align: center;
+    font-size: 11.5px;
+  }
+
+  .cal-month-grid {
+    grid-template-rows: repeat(6, 46px);
+  }
+
+  .cal-workspace:not(.with-day-list) .cal-month-grid {
+    grid-template-rows: repeat(6, minmax(0, 1fr));
+  }
+
+  .cal-month-cell {
+    padding: 4px 0;
+    align-items: center;
+    gap: 2px;
+  }
+
+  .cal-cell-top {
+    justify-content: center;
+    min-height: 0;
+  }
+
+  .cal-cell-add-btn,
+  .cal-month-cell .cal-cell-entries,
+  .cal-week-grid {
+    display: none;
+  }
+
+  .cal-cell-dot {
+    display: block;
+  }
+
+  /* Hafta görünümü: gün şeridi seçilebilir, notlar altta listelenir */
+  .cal-weekdays-bar.is-week .cal-weekday-col {
+    flex-direction: column;
+    gap: 3px;
+    padding: 8px 0;
+    min-height: 62px;
+    justify-content: flex-start;
+  }
+
+  .cal-weekdays-bar.is-week .cal-weekday-col.is-selected {
+    background: var(--glass-selected-bg);
+  }
+
+  .cal-week-num {
+    font-size: 15px;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 999px;
+  }
+
+  .cal-week-num.is-today-pill {
+    background: var(--accent);
+    color: var(--accent-text);
+  }
+
+  .cal-day-view {
+    padding: 14px 14px 20px;
+    min-height: 0;
+  }
+
+  .cal-day-view-header {
+    margin-bottom: 12px;
+    padding-bottom: 10px;
+    gap: 10px;
+  }
+
+  .cal-day-view-header h3 {
+    font-size: 16px;
+  }
+
+  .cal-day-empty {
+    padding: 20px 8px;
+  }
+
+  .cal-year-view {
+    padding: 10px;
+  }
+
+  .cal-year-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .cal-year-month-card {
+    padding: 8px 6px;
+  }
+
+  .cal-year-day {
+    font-size: 10.5px;
+    padding: 3px 0;
+  }
+
+  /* Tam ekran not görünümü */
+  .fullscreen-entry-topbar,
+  .fullscreen-entry-topbar.is-mac {
+    grid-template-columns: auto 1fr;
+    row-gap: 8px;
+    padding-left: calc(12px + env(safe-area-inset-left));
+    padding-right: calc(12px + env(safe-area-inset-right));
+  }
+
+  .fullscreen-topbar-center {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-self: center;
+  }
+
+  .fullscreen-entry-main {
+    padding: 4px 8px calc(8px + env(safe-area-inset-bottom));
+  }
+
+  .fullscreen-entry-card {
+    padding: 16px 14px;
+  }
+
+  .fullscreen-reader-title {
+    font-size: 22px;
+  }
+
+  .editor-meta {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .editor-body-input {
+    min-height: 120px;
+  }
+
+  .editor-footer {
+    flex-wrap: wrap;
+  }
+
+  .editor-actions {
+    margin-left: auto;
+  }
+
+  dialog.modal-dialog {
+    max-width: calc(100vw - 16px);
+  }
+
+  .modal-card {
+    padding: 16px;
+  }
+
+  .settings-row {
+    flex-wrap: wrap;
+  }
+
+  .settings-password-form button {
+    align-self: stretch;
+  }
 }

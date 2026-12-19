@@ -1,21 +1,32 @@
 import { useEffect, useRef, useState } from 'react';
-import { Download, Fingerprint, FolderLock, KeyRound, X } from 'lucide-react';
+import { ArrowLeftRight, Download, Fingerprint, FolderLock, KeyRound, X } from 'lucide-react';
 import type { AuthStatus } from '../types/journal';
 
 interface SettingsModalProps {
   open: boolean;
   status: AuthStatus;
   onUpdateStatus: (nextStatus: AuthStatus) => void;
+  onEntriesChanged: () => void;
   onClose: () => void;
 }
 
-export function SettingsModal({ open, status, onUpdateStatus, onClose }: SettingsModalProps) {
+export function SettingsModal({
+  open,
+  status,
+  onUpdateStatus,
+  onEntriesChanged,
+  onClose,
+}: SettingsModalProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [message, setMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [importPassword, setImportPassword] = useState('');
+  const biometricLabel = status.biometricLabel ?? 'Touch ID';
+  const isMobile = status.platform === 'ios' || status.platform === 'android';
+  const isDesktop = !isMobile && status.platform !== 'web';
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -26,6 +37,7 @@ export function SettingsModal({ open, status, onUpdateStatus, onClose }: Setting
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
+      setImportPassword('');
       dialog.showModal();
     } else if (!open && dialog.open) {
       dialog.close();
@@ -72,13 +84,13 @@ export function SettingsModal({ open, status, onUpdateStatus, onClose }: Setting
       setMessage({
         type: 'ok',
         text: next.biometricEnabled
-          ? 'Touch ID ile giriş etkinleştirildi.'
-          : 'Touch ID ile giriş devre dışı bırakıldı.',
+          ? `${biometricLabel} ile giriş etkinleştirildi.`
+          : `${biometricLabel} ile giriş devre dışı bırakıldı.`,
       });
     } catch (err) {
       setMessage({
         type: 'err',
-        text: err instanceof Error ? err.message : 'Touch ID ayarı güncellenemedi.',
+        text: err instanceof Error ? err.message : 'Biyometrik kilit ayarı güncellenemedi.',
       });
     } finally {
       setBusy(false);
@@ -103,13 +115,60 @@ export function SettingsModal({ open, status, onUpdateStatus, onClose }: Setting
     try {
       const res = await window.journalApi.journal.exportTxt();
       if (!res.canceled && res.filePath) {
-        setMessage({ type: 'ok', text: `Düz metin yedeği kaydedildi: ${res.filePath}` });
+        setMessage({ type: 'ok', text: `Düz metin yedeği dışa aktarıldı: ${res.filePath}` });
       }
     } catch (err) {
       setMessage({
         type: 'err',
         text: err instanceof Error ? err.message : 'Dışa aktarma başarısız.',
       });
+    }
+  };
+
+  const handleExportVault = async () => {
+    setMessage(null);
+    try {
+      const res = await window.journalApi.journal.exportVault();
+      if (!res.canceled && res.filePath) {
+        setMessage({ type: 'ok', text: `Şifreli kasa dışa aktarıldı: ${res.filePath}` });
+      }
+    } catch (err) {
+      setMessage({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Kasa dışa aktarılamadı.',
+      });
+    }
+  };
+
+  const handleImportVault = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setMessage(null);
+    if (!importPassword) {
+      setMessage({ type: 'err', text: 'İçe aktarılacak kasanın parolasını girin.' });
+      return;
+    }
+    // Mobilde dosya seçici yalnızca dokunuşla aynı anda açılabilir: bu çağrıdan önce await kullanmayın.
+    const pending = window.journalApi.journal.importVault(importPassword);
+    setBusy(true);
+    try {
+      const res = await pending;
+      if (!res.canceled) {
+        setImportPassword('');
+        setMessage({
+          type: 'ok',
+          text: `İçe aktarma tamamlandı: ${res.added ?? 0} yeni not eklendi, ${res.updated ?? 0} not güncellendi, ${res.unchanged ?? 0} not zaten günceldi.`,
+        });
+        if ((res.added ?? 0) + (res.updated ?? 0) > 0) {
+          onEntriesChanged();
+        }
+      }
+    } catch (err) {
+      setMessage({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Kasa içe aktarılamadı.',
+      });
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -153,19 +212,24 @@ export function SettingsModal({ open, status, onUpdateStatus, onClose }: Setting
             <span>Yerel Veri Konumu</span>
           </h3>
           <p className="settings-hint">
-            Günlükleriniz yalnızca bilgisayarınızda, şifreli olarak saklanır:
+            Günlükleriniz yalnızca {isMobile ? 'bu cihazda' : 'bilgisayarınızda'}, şifreli olarak
+            saklanır:
           </p>
-          <code className="settings-path">{status.dataDir}</code>
+          {isDesktop ? (
+            <code className="settings-path">{status.dataDir}</code>
+          ) : (
+            <p className="settings-hint">{status.dataDir}.</p>
+          )}
         </div>
 
         {status.biometricAvailable && (
           <div className="settings-section">
             <h3>
               <Fingerprint size={16} />
-              <span>Biyometrik Kilit (Touch ID)</span>
+              <span>Biyometrik Kilit ({biometricLabel})</span>
             </h3>
             <div className="settings-row">
-              <span>Uygulamayı açarken Touch ID kullan</span>
+              <span>Uygulamayı açarken {biometricLabel} kullan</span>
               <button
                 type="button"
                 className={status.biometricEnabled ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
@@ -239,6 +303,42 @@ export function SettingsModal({ open, status, onUpdateStatus, onClose }: Setting
               Dışa Aktar
             </button>
           </div>
+        </div>
+
+        <div className="settings-section">
+          <h3>
+            <ArrowLeftRight size={16} />
+            <span>Cihazlar Arası Aktarım</span>
+          </h3>
+          <p className="settings-hint">
+            Kasanızı şifreli tek bir dosya olarak dışa aktarıp diğer cihazınızdaki Günlük
+            uygulamasında içe alabilirsiniz. Dosya yalnızca oluşturulduğu kasanın parolasıyla
+            açılır; içe aktarma mevcut notlarınızı silmez, iki kasayı birleştirir.
+          </p>
+          <div className="settings-row">
+            <span>Şifreli kasa dosyası oluştur</span>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={handleExportVault}
+              disabled={busy}
+            >
+              Kasayı Dışa Aktar
+            </button>
+          </div>
+          <form className="settings-password-form settings-import-form" onSubmit={handleImportVault}>
+            <input
+              type="password"
+              value={importPassword}
+              onChange={(e) => setImportPassword(e.target.value)}
+              placeholder="İçe aktarılacak kasanın parolası"
+              autoComplete="off"
+              disabled={busy}
+            />
+            <button type="submit" className="btn btn-secondary btn-sm" disabled={busy}>
+              Dosya Seç ve İçe Aktar
+            </button>
+          </form>
         </div>
       </div>
     </dialog>

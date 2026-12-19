@@ -65,5 +65,11 @@ contextBridge.exposeInMainWorld('journalApi', {
       ipcRenderer.invoke('journal:delete', id),
     exportTxt: (): Promise<{ canceled: boolean; filePath?: string }> =>
       ipcRenderer.invoke('journal:exportTxt'),
+    exportVault: (): Promise<{ canceled: boolean; filePath?: string }> =>
+      ipcRenderer.invoke('journal:exportVault'),
+    importVault: (
+      password: string,
+    ): Promise<{ canceled: boolean; added?: number; updated?: number; unchanged?: number }> =>
+      ipcRenderer.invoke('journal:importVault', password),
   },
 });

@@ -96,16 +96,26 @@ export function CalendarView({
     const weekCells = buildWeekGrid(selectedDate);
     return (
       <section className="cal-month-surface" aria-label="Hafta Görünümü">
-        <div className="cal-weekdays-bar">
+        <div className="cal-weekdays-bar is-week">
           {weekCells.map((cell, idx) => (
             <div
               key={cell.dateKey}
-              className={`cal-weekday-col ${cell.isWeekend ? 'is-weekend' : ''}`}
+              className={[
+                'cal-weekday-col',
+                cell.isWeekend && 'is-weekend',
+                cell.dateKey === selectedDate && 'is-selected',
+              ]
+                .filter(Boolean)
+                .join(' ')}
+              onClick={() => onSelectDate(cell.dateKey)}
             >
               <span>{TURKISH_WEEKDAYS_SHORT[idx]}</span>
               <span className={`cal-week-num ${cell.isToday ? 'is-today-pill' : ''}`}>
                 {cell.dayNumber}
               </span>
+              {(entriesByDate[cell.dateKey]?.length ?? 0) > 0 && (
+                <span className="cal-cell-dot" aria-hidden="true" />
+              )}
             </div>
           ))}
         </div>
@@ -286,6 +296,8 @@ export function CalendarView({
                   {formatDayCellLabel(cell)}
                 </span>
               </div>
+
+              {dayEntries.length > 0 && <span className="cal-cell-dot" aria-hidden="true" />}
 
               <div className="cal-cell-entries">
                 {visibleEntries.map((entry) => (

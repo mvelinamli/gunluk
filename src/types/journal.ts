@@ -5,7 +5,16 @@ export interface AuthStatus {
   biometricEnabled: boolean;
   autoLockMinutes: number;
   dataDir: string;
-  platform: string;
+  platform: string; // 'darwin' | 'win32' | 'linux' | 'ios' | 'android' | 'web'
+  /** Biyometrik yöntemin kullanıcıya gösterilen adı (ör. Touch ID, Face ID). */
+  biometricLabel?: string;
+}
+
+export interface VaultImportResult {
+  canceled: boolean;
+  added?: number;
+  updated?: number;
+  unchanged?: number;
 }
 
 export interface JournalEntry {
@@ -35,6 +44,10 @@ export interface JournalApi {
     update: (payload: { id: string; title: string; body: string }) => Promise<JournalEntry>;
     delete: (id: string) => Promise<{ ok: boolean }>;
     exportTxt: () => Promise<{ canceled: boolean; filePath?: string }>;
+    /** Kasanın tamamını şifreli tek dosya olarak dışa aktarır (cihazlar arası taşıma). */
+    exportVault: () => Promise<{ canceled: boolean; filePath?: string }>;
+    /** Kullanıcıya dosya seçtirir ve o kasanın parolasıyla kayıtları bu kasaya birleştirir. */
+    importVault: (password: string) => Promise<VaultImportResult>;
   };
 }
 

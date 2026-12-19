@@ -15,6 +15,7 @@ export function LockScreen({ status, onAuthenticated }: LockScreenProps) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const autoPromptedRef = useRef(false);
+  const biometricLabel = status.biometricLabel ?? 'Touch ID';
 
   const handleBiometricUnlock = async () => {
     setError(null);
@@ -34,15 +35,23 @@ export function LockScreen({ status, onAuthenticated }: LockScreenProps) {
   };
 
   useEffect(() => {
-    if (
-      status.initialized &&
-      !status.unlocked &&
-      status.biometricEnabled &&
-      !autoPromptedRef.current
-    ) {
+    if (!status.initialized || status.unlocked || !status.biometricEnabled) {
+      return;
+    }
+
+    const promptOnce = () => {
+      if (autoPromptedRef.current || document.visibilityState !== 'visible') {
+        return;
+      }
       autoPromptedRef.current = true;
       void handleBiometricUnlock();
-    }
+    };
+
+    // Mobilde kasa uygulama arka plana alınırken kilitlenir; biyometri isteği
+    // ancak uygulama yeniden göründüğünde gösterilebilir.
+    promptOnce();
+    document.addEventListener('visibilitychange', promptOnce);
+    return () => document.removeEventListener('visibilitychange', promptOnce);
   }, [status.initialized, status.unlocked, status.biometricEnabled]);
 
   const handleSetupSubmit = async (e: React.FormEvent) => {
@@ -108,7 +117,9 @@ export function LockScreen({ status, onAuthenticated }: LockScreenProps) {
         </h1>
         <p className="lock-subtitle">
           {status.initialized
-            ? 'Notlarınıza erişmek için parolanızı girin veya Touch ID kullanın.'
+            ? status.biometricEnabled
+              ? `Notlarınıza erişmek için parolanızı girin veya ${biometricLabel} kullanın.`
+              : 'Notlarınıza erişmek için parolanızı girin.'
             : 'Tüm günlükleriniz yalnızca bu cihazda, AES-256 ile şifrelenerek saklanır.'}
         </p>
 
@@ -156,7 +167,7 @@ export function LockScreen({ status, onAuthenticated }: LockScreenProps) {
                 disabled={busy}
               >
                 <Fingerprint size={18} />
-                <span>Touch ID ile Aç</span>
+                <span>{biometricLabel} ile Aç</span>
               </button>
             )}
           </form>
@@ -205,7 +216,7 @@ export function LockScreen({ status, onAuthenticated }: LockScreenProps) {
                   onChange={(e) => setEnableBiometric(e.target.checked)}
                   disabled={busy}
                 />
-                <span>Touch ID ile hızlı girişi etkinleştir</span>
+                <span>{biometricLabel} ile hızlı girişi etkinleştir</span>
               </label>
             )}
 

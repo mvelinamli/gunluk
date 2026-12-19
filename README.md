@@ -4,7 +4,7 @@
 
 ## Özellikler
 
-- **Çapraz Platform:** macOS, Windows ve Linux üzerinde çalışır (Electron + React + TypeScript).
+- **Çapraz Platform:** macOS, Windows ve Linux üzerinde (Electron + React + TypeScript), ayrıca iOS ve Android üzerinde (Capacitor) çalışır.
 - **Yerel ve Şifreli Depolama:** Tüm günlükleriniz yalnızca kendi bilgisayarınızda, AES-256-GCM ile şifrelenmiş yerel bir kasada saklanır. Bulut senkronizasyonu veya ağ bağlantısı yoktur.
 - **Yalnızca Düz Metin:** Fotoğraf, dosya, HTML etiketi ve web bağlantısı (URL) girişine izin verilmez; saf yazı deneyimi sunar.
 - **Başlık ve Gövde:** Her günlük notu sade bir başlık ve gövde alanından oluşur.
@@ -47,6 +47,31 @@ Uygulama açık kaynaklıdır ve Apple Developer hesabı ile noter tasdikli (not
 ```bash
 xattr -cr /Applications/Günlük.app
 ```
+
+## Mobil Uygulama (iOS / Android)
+
+Mobil sürüm, masaüstüyle aynı React arayüzünü [Capacitor](https://capacitorjs.com) üzerinde çalıştırır. Electron ana sürecinin yerini `src/mobile/` altındaki cihaz üstü katman alır; kasa formatı (scrypt + AES-256-GCM) masaüstüyle birebir aynıdır.
+
+- **Yerel ve şifreli:** Kasa, uygulamanın özel depolama alanında tutulur; ağ bağlantısı kullanılmaz.
+- **Face ID / Touch ID / parmak izi:** Kasa anahtarı Keychain (iOS) veya Keystore (Android) içinde, yalnızca biyometrik doğrulamayla okunacak şekilde saklanır.
+- **Otomatik kilit:** Uygulama arka plana alındığında ve hareketsizlik süresi dolduğunda kasa kilitlenir; uygulama değiştirici önizlemesinde içerik gösterilmez.
+- **Cihazlar arası aktarım:** *Ayarlar → Cihazlar Arası Aktarım* ile kasa şifreli tek bir dosya olarak dışa aktarılır (AirDrop, Dosyalar, USB vb. ile taşınır) ve diğer cihazda o kasanın parolasıyla içe alınır. İçe aktarma notları silmez; iki kasayı birleştirir ve aynı notun son düzenlenen sürümünü korur. Aynı özellik masaüstü uygulamasında da vardır.
+
+Gereksinimler: iOS için Xcode; Android için Android SDK (JDK 21 yoksa Gradle ilk derlemede kendisi indirir).
+
+```bash
+# Web derlemesini üretip yerel projelere kopyalayın
+npm run mobile:sync
+
+# iOS: Xcode projesini açın (imzalama için kendi ekibinizi seçin)
+npm run mobile:ios
+
+# Android: bağlı cihazda/emülatörde çalıştırın veya hata ayıklama APK'sı üretin
+npm run mobile:android
+npm run mobile:apk   # android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+Arayüzü telefon düzeninde hızlıca denemek için `npx vite` çalıştırıp tarayıcıyı dar bir pencerede açabilirsiniz; bu modda kasa tarayıcının yerel depolamasında tutulur.
 
 ## Lisans
 

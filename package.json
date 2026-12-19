@@ -1,7 +1,7 @@
 {
   "name": "gunluk",
   "version": "1.0.0",
-  "description": "Yerel, şifreli, yalnızca düz metin destekli, takvim tabanlı çapraz platform günlük uygulaması.",
+  "description": "Yerel, şifreli, yalnızca düz metin destekli, takvim tabanlı çapraz platform (masaüstü + mobil) günlük uygulaması.",
   "main": "dist-electron/main.js",
   "license": "MIT",
   "scripts": {
@@ -12,7 +12,11 @@
     "preview": "npm run build && node scripts/launch-electron.cjs",
     "package": "npm run build && electron-builder",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.node.json --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "mobile:sync": "vite build && cap sync",
+    "mobile:ios": "npm run mobile:sync && cap open ios",
+    "mobile:android": "npm run mobile:sync && cap run android",
+    "mobile:apk": "npm run mobile:sync && cd android && ./gradlew assembleDebug"
   },
   "keywords": [
     "journal",
@@ -29,6 +33,15 @@
     "react-dom": "^19.2.0"
   },
   "devDependencies": {
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/app": "^9.0.2",
+    "@capacitor/cli": "^9.2.0",
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/filesystem": "^9.0.0",
+    "@capacitor/ios": "^9.2.0",
+    "@capacitor/share": "^9.0.2",
+    "@capgo/capacitor-native-biometric": "^9.0.2",
+    "@noble/hashes": "^2.5.1",
     "@types/node": "^24.10.0",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",

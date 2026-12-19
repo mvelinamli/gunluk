@@ -184,6 +184,36 @@ function registerIpcHandlers(): void {
     fs.writeFileSync(result.filePath, content, { encoding: 'utf8', mode: 0o600 });
     return { canceled: false, filePath: result.filePath };
   });
+
+  ipcMain.handle('journal:exportVault', async () => {
+    const content = storage.exportBundle();
+    const result = await dialog.showSaveDialog(mainWindow ?? undefined!, {
+      title: 'Şifreli Kasayı Dışa Aktar',
+      defaultPath: `gunluk-kasa-${new Date().toISOString().slice(0, 10)}.json`,
+      filters: [{ name: 'Günlük Kasası', extensions: ['json'] }],
+    });
+    if (result.canceled || !result.filePath) {
+      return { canceled: true };
+    }
+    fs.writeFileSync(result.filePath, content, { encoding: 'utf8', mode: 0o600 });
+    return { canceled: false, filePath: result.filePath };
+  });
+
+  ipcMain.handle('journal:importVault', async (_event, password: string) => {
+    if (!storage.isUnlocked()) {
+      throw new Error('Kasa kilitli. Devam etmek için kilidi açın.');
+    }
+    const result = await dialog.showOpenDialog(mainWindow ?? undefined!, {
+      title: 'Şifreli Kasa Dosyasını Seç',
+      properties: ['openFile'],
+      filters: [{ name: 'Günlük Kasası', extensions: ['json'] }],
+    });
+    if (result.canceled || result.filePaths.length === 0) {
+      return { canceled: true };
+    }
+    const raw = fs.readFileSync(result.filePaths[0], 'utf8');
+    return { canceled: false, ...storage.importBundle(raw, password) };
+  });
 }
 
 app.whenReady().then(() => {
