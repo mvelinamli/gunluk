@@ -3,6 +3,7 @@
 import { App as CapacitorApp } from '@capacitor/app';
 import { joinExistingCloudKitVault, rekeyAndJoinCloudKitVault } from '../../electron/cloudkitJoin';
 import { SyncEngine } from '../../electron/syncCore';
+import type { SyncReport } from '../../electron/syncCore';
 import {
   CLOUDKIT_PROVISIONING_MESSAGE,
   CloudKitPrivateSyncProvider,
@@ -65,6 +66,7 @@ export function createMobileJournalApi(): JournalApi {
   const storage = new MobileJournalStorage(deviceFileStore, deviceBiometricStore);
   const lockListeners = new Set<() => void>();
   let joinInFlight = false;
+  let syncInFlight: Promise<SyncReport> | null = null;
   // Dosya seçici, paylaşım sayfası ve biyometri penceresi uygulamayı kısa süreliğine
   // arka plana alır; bu sırada kasanın kilitlenmemesi gerekir.
   let systemSheetOpen = 0;
@@ -389,6 +391,12 @@ export function createMobileJournalApi(): JournalApi {
         };
       },
       syncNow: async () => {
+        if (!storage.isUnlocked()) {
+          throw new Error('Kasa kilitli. Devam etmek için kilidi açın.');
+        }
+        if (syncInFlight) {
+          return syncInFlight;
+        }
         const cfg = await storage.loadSyncConfig<StoredSyncConfig>();
         if (!cfg || cfg.kind === 'none') {
           throw new Error('Eşitleme yapılandırılmamış.');
@@ -412,7 +420,13 @@ export function createMobileJournalApi(): JournalApi {
           deviceId: await storage.getDeviceId(),
           newId: () => crypto.randomUUID(),
         });
-        return engine.syncOnce();
+        const run = engine.syncOnce().finally(() => {
+          if (syncInFlight === run) {
+            syncInFlight = null;
+          }
+        });
+        syncInFlight = run;
+        return run;
       },
       listConflicts: () => storage.listConflicts(),
       resolveConflict: async (conflictId, resolution) => {

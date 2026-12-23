@@ -16,6 +16,7 @@ import type {
   SttStatusInfo,
   SyncConflictRecord,
   SyncProviderKind,
+  SyncReport,
   SyncStatusInfo,
   VoiceStorageStats,
 } from '../types/journal';
@@ -25,6 +26,8 @@ interface SettingsModalProps {
   status: AuthStatus;
   onUpdateStatus: (nextStatus: AuthStatus) => void;
   onEntriesChanged: () => void;
+  onSyncConfigChanged?: () => void;
+  onManualSync?: () => Promise<SyncReport>;
   onClose: () => void;
 }
 
@@ -33,6 +36,8 @@ export function SettingsModal({
   status,
   onUpdateStatus,
   onEntriesChanged,
+  onSyncConfigChanged,
+  onManualSync,
   onClose,
 }: SettingsModalProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -118,6 +123,7 @@ export function SettingsModal({
       setSyncStatus(st);
       setDavPass('');
       setDavHasPass(syncKind === 'webdav');
+      onSyncConfigChanged?.();
       setMessage({ type: 'ok', text: 'Eşitleme ayarları şifreli olarak kaydedildi.' });
     } catch (err) {
       setMessage({
@@ -133,7 +139,7 @@ export function SettingsModal({
     setMessage(null);
     setBusy(true);
     try {
-      const report = await window.journalApi.sync.syncNow();
+      const report = await (onManualSync ? onManualSync() : window.journalApi.sync.syncNow());
       await refreshSyncAndVoice();
       onEntriesChanged();
       if (report.status === 'idle') {
@@ -164,6 +170,7 @@ export function SettingsModal({
       await window.journalApi.sync.resolveConflict(id, resolution);
       await refreshSyncAndVoice();
       onEntriesChanged();
+      onSyncConfigChanged?.();
       setMessage({ type: 'ok', text: 'Çakışma çözüldü.' });
     } catch (err) {
       setMessage({

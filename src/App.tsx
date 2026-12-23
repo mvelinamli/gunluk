@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
+  Cloud,
+  CloudOff,
   Lock,
   PanelRight,
   Plus,
+  RefreshCw,
   Search,
   Settings,
 } from 'lucide-react';
@@ -14,6 +17,8 @@ import { FullScreenEntryView } from './components/FullScreenEntryView';
 import { LockScreen } from './components/LockScreen';
 import { SearchModal } from './components/SearchModal';
 import { SettingsModal } from './components/SettingsModal';
+import { AutoSyncController, EntriesRefreshGuard } from './sync/autoSyncController';
+import type { AutoSyncSnapshot } from './sync/autoSyncController';
 import {
   formatTurkishDateLong,
   getTodayKey,
@@ -43,6 +48,16 @@ export function App() {
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [autoSync, setAutoSync] = useState<AutoSyncSnapshot>({
+    enabled: false,
+    kind: 'none',
+    state: 'disabled',
+    lastSyncAt: null,
+    pendingOps: 0,
+    conflictCount: 0,
+  });
+  const autoSyncRef = useRef<AutoSyncController | null>(null);
+  const entriesGuardRef = useRef<EntriesRefreshGuard>(new EntriesRefreshGuard());
   const isCompact = useIsCompact();
 
   // Android geri tuşu: açık olan en üstteki katmanı kapat; kapatılacak bir şey yoksa
@@ -68,19 +83,57 @@ export function App() {
   }, [searchOpen, settingsOpen, entryPageState.open]);
 
   const loadEntries = useCallback(async () => {
+    const token = entriesGuardRef.current.beginLoad();
     const list = await window.journalApi.journal.list();
+    if (!entriesGuardRef.current.canCommit(token)) {
+      return;
+    }
     setEntries(list);
+    // Açık bir okuma görünümü varsa güncel içeriği yansıt; edit/create taslağına asla dokunma.
+    setEntryPageState((prev) => {
+      if (!prev.open || prev.mode !== 'read' || !prev.entry) return prev;
+      const updated = list.find((e) => e.id === prev.entry!.id);
+      return updated ? { ...prev, entry: updated } : prev;
+    });
   }, []);
 
   useEffect(() => {
+    const controller = new AutoSyncController({
+      api: window.journalApi.sync,
+      isOnline: () => (typeof navigator === 'undefined' ? true : navigator.onLine),
+      isVisible: () =>
+        typeof document === 'undefined' ? true : document.visibilityState === 'visible',
+      onEntriesUpdated: () => loadEntries(),
+      onSnapshotChange: setAutoSync,
+    });
+    autoSyncRef.current = controller;
+
+    const onVisibility = () => {
+      controller.handleVisibilityChange(document.visibilityState === 'visible');
+    };
+    const onFocus = () => {
+      controller.handleVisibilityChange(true);
+    };
+    const onOnline = () => controller.handleOnline();
+    const onOffline = () => controller.handleOffline();
+
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('focus', onFocus);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+
     window.journalApi.auth.status().then((s) => {
       setStatus(s);
+      entriesGuardRef.current.setUnlocked(s.unlocked);
       if (s.unlocked) {
         void loadEntries();
+        void controller.start();
       }
     });
 
     const unsubscribe = window.journalApi.auth.onLocked(() => {
+      entriesGuardRef.current.setUnlocked(false);
+      controller.stop();
       setEntries([]);
       setSearchOpen(false);
       setSettingsOpen(false);
@@ -88,10 +141,19 @@ export function App() {
       setStatus((prev) => (prev ? { ...prev, unlocked: false } : prev));
     });
 
-    return unsubscribe;
+    return () => {
+      unsubscribe();
+      controller.stop();
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
   }, [loadEntries]);
 
   const handleLock = useCallback(async () => {
+    entriesGuardRef.current.setUnlocked(false);
+    autoSyncRef.current?.stop();
     const nextStatus = await window.journalApi.auth.lock();
     setEntries([]);
     setSearchOpen(false);
@@ -145,8 +207,10 @@ export function App() {
 
   const handleAuthenticated = async (nextStatus: AuthStatus) => {
     setStatus(nextStatus);
+    entriesGuardRef.current.setUnlocked(nextStatus.unlocked);
     if (nextStatus.unlocked) {
       await loadEntries();
+      void autoSyncRef.current?.start();
     }
   };
 
@@ -157,6 +221,7 @@ export function App() {
     body: string;
     voiceNote?: VoiceAttachmentMeta | null;
   }) => {
+    entriesGuardRef.current.invalidate();
     if (payload.id) {
       const updated = await window.journalApi.journal.update({
         id: payload.id,
@@ -164,6 +229,7 @@ export function App() {
         body: payload.body,
         voiceNote: payload.voiceNote,
       });
+      entriesGuardRef.current.invalidate();
       setEntries((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
     } else {
       const created = await window.journalApi.journal.create({
@@ -172,13 +238,18 @@ export function App() {
         body: payload.body,
         voiceNote: payload.voiceNote,
       });
+      entriesGuardRef.current.invalidate();
       setEntries((prev) => [created, ...prev]);
     }
+    autoSyncRef.current?.notifyMutation();
   };
 
   const handleDelete = async (id: string) => {
+    entriesGuardRef.current.invalidate();
     await window.journalApi.journal.delete(id);
+    entriesGuardRef.current.invalidate();
     setEntries((prev) => prev.filter((item) => item.id !== id));
+    autoSyncRef.current?.notifyMutation();
   };
 
   const handlePrev = () => {
@@ -349,6 +420,40 @@ export function App() {
         </div>
 
         <div className="cal-topbar-right">
+          {autoSync.enabled && (
+            <button
+              type="button"
+              className={`sync-pill sync-pill-${autoSync.state}`}
+              onClick={() => void autoSyncRef.current?.syncManual().catch(() => undefined)}
+              disabled={autoSync.state === 'syncing'}
+              title={
+                autoSync.lastError ??
+                (autoSync.lastSyncAt
+                  ? `Son eşitleme: ${new Date(autoSync.lastSyncAt).toLocaleTimeString('tr-TR')}`
+                  : 'Şimdi eşitle')
+              }
+              aria-label="Eşitleme durumu"
+            >
+              {autoSync.state === 'syncing' ? (
+                <RefreshCw size={13} className="sync-spin" />
+              ) : autoSync.state === 'offline' ? (
+                <CloudOff size={13} />
+              ) : (
+                <Cloud size={13} />
+              )}
+              <span>
+                {autoSync.state === 'syncing'
+                  ? 'Eşitleniyor'
+                  : autoSync.state === 'offline'
+                    ? 'Çevrimdışı'
+                    : autoSync.conflictCount > 0
+                      ? `Çakışma (${autoSync.conflictCount})`
+                      : autoSync.state === 'error'
+                        ? 'Hata'
+                        : 'Eşitlendi'}
+              </span>
+            </button>
+          )}
           <button
             type="button"
             className="cal-circle-btn"
@@ -486,6 +591,12 @@ export function App() {
         status={status}
         onUpdateStatus={setStatus}
         onEntriesChanged={() => void loadEntries()}
+        onSyncConfigChanged={() => void autoSyncRef.current?.refreshConfig(true)}
+        onManualSync={() =>
+          autoSyncRef.current
+            ? autoSyncRef.current.syncManual()
+            : window.journalApi.sync.syncNow()
+        }
         onClose={() => setSettingsOpen(false)}
       />
     </div>

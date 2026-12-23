@@ -13,7 +13,7 @@ import {
 import { BiometricBridge, JournalStorage } from './storage';
 import type { VoiceSaveInfo } from './storage';
 import { SyncEngine } from './syncCore';
-import type { ConflictResolution } from './syncCore';
+import type { ConflictResolution, SyncReport } from './syncCore';
 import {
   CLOUDKIT_PROVISIONING_MESSAGE,
   CloudKitPrivateSyncProvider,
@@ -40,6 +40,7 @@ interface StoredSyncConfig {
 let mainWindow: BrowserWindow | null = null;
 let storage: JournalStorage;
 let joinInFlight = false;
+let syncInFlight: Promise<SyncReport> | null = null;
 
 const IS_TEST_MODE = process.env.GUNLUK_TEST_MODE === '1' || app.getName() === 'Gunluk Test';
 if (IS_TEST_MODE) {
@@ -472,6 +473,12 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle('sync:syncNow', async () => {
+    if (!storage.isUnlocked()) {
+      throw new Error('Kasa kilitli. Devam etmek için kilidi açın.');
+    }
+    if (syncInFlight) {
+      return syncInFlight;
+    }
     const cfg = storage.loadSyncConfig<StoredSyncConfig>();
     if (!cfg || cfg.kind === 'none') {
       throw new Error('Eşitleme yapılandırılmamış.');
@@ -496,7 +503,13 @@ function registerIpcHandlers(): void {
       deviceId: storage.getDeviceId(),
       newId: () => crypto.randomUUID(),
     });
-    return engine.syncOnce();
+    const run = engine.syncOnce().finally(() => {
+      if (syncInFlight === run) {
+        syncInFlight = null;
+      }
+    });
+    syncInFlight = run;
+    return run;
   });
 
   ipcMain.handle('sync:listConflicts', () => storage.listConflicts());

@@ -12,7 +12,9 @@
 - **Takvim Görünümü ve Geçmiş İnceleme:** Arayüz takvim merkezlidir. Not bulunan günler takvimde işaretlenir; geçmiş günlere tıklayarak notlarınızı inceleyebilir, düzenleyebilir veya arama yapabilirsiniz.
 - **Parola ve Touch ID Koruması:** Açılışta parola ister. macOS cihazlarda Touch ID ile kilit açmayı destekler; ekran kilitlendiğinde veya belirlenen hareketsizlik süresinin sonunda kasayı otomatik kilitler.
 - **Yerel Dışa Aktarma:** Metin dışa aktarımı ve şifreli kasa paketi (ses dosyaları dahil) desteklenir.
-- **İsteğe bağlı eşitleme:** Apple cihazları için CloudKit özel veritabanı, platformlar arası WebDAV seçeneği. Kayıtlar sunucuya gönderilmeden önce cihazda şifrelenir.
+- **İsteğe bağlı otomatik eşitleme:** Varsayılan olarak **kapalıdır**. Kullanıcı Ayarlar'dan bir sağlayıcıyı (Apple cihazları için CloudKit özel veritabanı veya platformlar arası WebDAV) etkinleştirdiğinde, kayıtlar sunucuya gönderilmeden önce cihazda şifrelenir ve kasa açık + ön plandayken otomatik eşitlenir:
+  - **Tetikleyiciler:** Kilit açıldığında, not kaydetme/düzenleme/silme/ses ekleme sonrası (1,5 sn debounce), uygulama ön plana/odağa geldiğinde, çevrimdışı durumdan çevrimiçiye geçildiğinde ve ön planda 45 saniyelik aralıklarla.
+  - **Kilitli / arka plan / çevrimdışı sınırı:** Kasa kilitlendiğinde, uygulama arka plana alındığında veya sağlayıcı kapatıldığında tüm zamanlayıcılar durur ve arka planda hiçbir düz metin/anahtar işlemi yapılmaz. Manuel ve otomatik eşitleme tek in-flight kilidini paylaşır; ağ hatalarında üstel geri çekilme (backoff) uygulanır ve açık düzenleme taslakları üzerine yazılmaz.
 
 ## Geliştirme ve Çalıştırma
 
