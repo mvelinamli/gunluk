@@ -382,8 +382,10 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = App/App.entitlements;
-				CODE_SIGN_STYLE = Automatic;
+				CODE_SIGN_STYLE = Manual;
+				DEVELOPMENT_TEAM = 89WZ9595J5;
 				CODE_SIGN_IDENTITY = "Apple Development";
+				PROVISIONING_PROFILE_SPECIFIER = "Gunluk iPhone Development";
 				CURRENT_PROJECT_VERSION = 1;
 				INFOPLIST_FILE = App/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
@@ -405,8 +407,10 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = App/AppTest.entitlements;
-				CODE_SIGN_STYLE = Automatic;
+				CODE_SIGN_STYLE = Manual;
+				DEVELOPMENT_TEAM = 89WZ9595J5;
 				CODE_SIGN_IDENTITY = "Apple Development";
+				PROVISIONING_PROFILE_SPECIFIER = "Gunluk Test iPhone Development";
 				CURRENT_PROJECT_VERSION = 1;
 				INFOPLIST_FILE = App/InfoTest.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
