@@ -22,7 +22,7 @@ import {
   TURKISH_MONTHS,
 } from './utils/date';
 import { useIsCompact } from './utils/useIsCompact';
-import type { AuthStatus, JournalEntry } from './types/journal';
+import type { AuthStatus, JournalEntry, VoiceAttachmentMeta } from './types/journal';
 
 export function App() {
   const [status, setStatus] = useState<AuthStatus | null>(null);
@@ -155,12 +155,14 @@ export function App() {
     date: string;
     title: string;
     body: string;
+    voiceNote?: VoiceAttachmentMeta | null;
   }) => {
     if (payload.id) {
       const updated = await window.journalApi.journal.update({
         id: payload.id,
         title: payload.title,
         body: payload.body,
+        voiceNote: payload.voiceNote,
       });
       setEntries((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
     } else {
@@ -168,6 +170,7 @@ export function App() {
         date: payload.date,
         title: payload.title,
         body: payload.body,
+        voiceNote: payload.voiceNote,
       });
       setEntries((prev) => [created, ...prev]);
     }

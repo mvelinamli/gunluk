@@ -1,0 +1,6 @@
+// Yalnızca izole Günlük Test derlemesi içindir; üretim ayarlarını değiştirmez.
+// Not: PRODUCT_NAME burada değiştirilmez çünkü -xcconfig SPM hedeflerine de uygulanır.
+// Uygulamanın cihazda görünen adı InfoTest.plist (CFBundleDisplayName = Günlük Test) ile ayarlanır.
+PRODUCT_BUNDLE_IDENTIFIER = com.gunluk.mobile.test
+INFOPLIST_FILE = App/InfoTest.plist
+CODE_SIGN_ENTITLEMENTS = App/AppTest.entitlements

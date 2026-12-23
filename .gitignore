@@ -2,8 +2,11 @@ node_modules/
 dist/
 dist-electron/
 release/
+release-test/
+release-test-signed/
 *.log
 .DS_Store
 .env
 .env.*
 coverage/
+macos/bin/

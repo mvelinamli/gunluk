@@ -1,6 +1,24 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeftRight, Download, Fingerprint, FolderLock, KeyRound, X } from 'lucide-react';
-import type { AuthStatus } from '../types/journal';
+import {
+  ArrowLeftRight,
+  Cloud,
+  Download,
+  Fingerprint,
+  FolderLock,
+  KeyRound,
+  Mic,
+  RefreshCw,
+  X,
+} from 'lucide-react';
+import type {
+  AuthStatus,
+  ConflictResolution,
+  SttStatusInfo,
+  SyncConflictRecord,
+  SyncProviderKind,
+  SyncStatusInfo,
+  VoiceStorageStats,
+} from '../types/journal';
 
 interface SettingsModalProps {
   open: boolean;
@@ -24,9 +42,49 @@ export function SettingsModal({
   const [message, setMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [importPassword, setImportPassword] = useState('');
+  const [syncKind, setSyncKind] = useState<SyncProviderKind>('none');
+  const [davUrl, setDavUrl] = useState('');
+  const [davUser, setDavUser] = useState('');
+  const [davPass, setDavPass] = useState('');
+  const [davHasPass, setDavHasPass] = useState(false);
+  const [davFolder, setDavFolder] = useState('gunluk-vault');
+  const [syncStatus, setSyncStatus] = useState<SyncStatusInfo | null>(null);
+  const [conflicts, setConflicts] = useState<SyncConflictRecord[]>([]);
+  const [voiceStats, setVoiceStats] = useState<VoiceStorageStats | null>(null);
+  const [sttStatus, setSttStatus] = useState<SttStatusInfo | null>(null);
+  const [rekeyPassword, setRekeyPassword] = useState('');
+  const [rekeyConfirmed, setRekeyConfirmed] = useState(false);
+  const [hasRollback, setHasRollback] = useState(false);
+  const [rollbackPassword, setRollbackPassword] = useState('');
   const biometricLabel = status.biometricLabel ?? 'Touch ID';
   const isMobile = status.platform === 'ios' || status.platform === 'android';
   const isDesktop = !isMobile && status.platform !== 'web';
+
+  const refreshSyncAndVoice = async () => {
+    try {
+      const [cfg, st, cf, vs, stt, rb] = await Promise.all([
+        window.journalApi.sync.getConfig(),
+        window.journalApi.sync.getStatus(),
+        window.journalApi.sync.listConflicts(),
+        window.journalApi.voice.getStats(),
+        window.journalApi.voice.getSttStatus(),
+        window.journalApi.sync.hasRollbackSnapshot(),
+      ]);
+      setSyncKind(cfg.kind);
+      setDavUrl(cfg.baseUrl ?? '');
+      setDavUser(cfg.username ?? '');
+      setDavFolder(cfg.vaultFolder ?? 'gunluk-vault');
+      setDavHasPass(cfg.hasPassword);
+      setDavPass('');
+      setSyncStatus(st);
+      setConflicts(cf);
+      setVoiceStats(vs);
+      setSttStatus(stt);
+      setHasRollback(rb);
+    } catch {
+      // Kasa kilitliyse sessizce geç
+    }
+  };
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -38,11 +96,84 @@ export function SettingsModal({
       setNewPassword('');
       setConfirmPassword('');
       setImportPassword('');
+      void refreshSyncAndVoice();
       dialog.showModal();
     } else if (!open && dialog.open) {
       dialog.close();
     }
   }, [open]);
+
+  const handleSaveSync = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setMessage(null);
+    setBusy(true);
+    try {
+      const st = await window.journalApi.sync.saveConfig({
+        kind: syncKind,
+        baseUrl: davUrl,
+        username: davUser,
+        password: davPass || undefined,
+        vaultFolder: davFolder,
+      });
+      setSyncStatus(st);
+      setDavPass('');
+      setDavHasPass(syncKind === 'webdav');
+      setMessage({ type: 'ok', text: 'Eşitleme ayarları şifreli olarak kaydedildi.' });
+    } catch (err) {
+      setMessage({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Eşitleme ayarları kaydedilemedi.',
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSyncNow = async () => {
+    setMessage(null);
+    setBusy(true);
+    try {
+      const report = await window.journalApi.sync.syncNow();
+      await refreshSyncAndVoice();
+      onEntriesChanged();
+      if (report.status === 'idle') {
+        setMessage({
+          type: 'ok',
+          text: `Eşitleme tamamlandı: ${report.pulled} kayıt alındı, ${report.pushed} kayıt gönderildi.`,
+        });
+      } else {
+        setMessage({
+          type: 'err',
+          text: report.error ?? 'Eşitleme tamamlanamadı.',
+        });
+      }
+    } catch (err) {
+      setMessage({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Eşitleme başarısız.',
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleResolveConflict = async (id: string, resolution: ConflictResolution) => {
+    setMessage(null);
+    setBusy(true);
+    try {
+      await window.journalApi.sync.resolveConflict(id, resolution);
+      await refreshSyncAndVoice();
+      onEntriesChanged();
+      setMessage({ type: 'ok', text: 'Çakışma çözüldü.' });
+    } catch (err) {
+      setMessage({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Çakışma çözülemedi.',
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const handlePasswordChange = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -137,6 +268,121 @@ export function SettingsModal({
         type: 'err',
         text: err instanceof Error ? err.message : 'Kasa dışa aktarılamadı.',
       });
+    }
+  };
+
+  const handlePreviewImportVault = async () => {
+    setMessage(null);
+    if (!importPassword) {
+      setMessage({ type: 'err', text: 'Önizlenecek kasanın parolasını girin.' });
+      return;
+    }
+    const pending = window.journalApi.journal.previewImportVault(importPassword);
+    setBusy(true);
+    try {
+      const res = await pending;
+      if (!res.canceled && res.preview) {
+        const p = res.preview;
+        setMessage({
+          type: 'ok',
+          text: `Önizleme: ${p.totalIncoming} not (${p.toAdd} yeni, ${p.toDeduplicate} aynı/tekil, ${p.conflictsToKeepBoth} çakışmada ikisi de saklanacak, ${p.voiceBlobsIncoming} ses kaydı).`,
+        });
+      }
+    } catch (err) {
+      setMessage({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Kasa önizlenemedi.',
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleImportVaultLossless = async () => {
+    setMessage(null);
+    if (!importPassword) {
+      setMessage({ type: 'err', text: 'Birleştirilecek kasanın parolasını girin.' });
+      return;
+    }
+    const pending = window.journalApi.journal.importVaultLossless(importPassword);
+    setBusy(true);
+    try {
+      const res = await pending;
+      if (!res.canceled) {
+        setImportPassword('');
+        setMessage({
+          type: 'ok',
+          text: `Kayıpsız birleştirme tamamlandı: ${res.added ?? 0} yeni, ${res.conflictsKeptBoth ?? 0} çakışma (ikisi de korundu), ${res.unchanged ?? 0} aynı.`,
+        });
+        if ((res.added ?? 0) + (res.conflictsKeptBoth ?? 0) > 0) {
+          onEntriesChanged();
+        }
+      }
+    } catch (err) {
+      setMessage({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Kayıpsız birleştirme başarısız.',
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRekeyJoinCloudKit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setMessage(null);
+    if (!rekeyConfirmed) {
+      setMessage({ type: 'err', text: 'Devam etmek için onay kutusunu işaretleyin.' });
+      return;
+    }
+    if (!rekeyPassword) {
+      setMessage({ type: 'err', text: 'Bağlanılacak iCloud kasasının parolasını girin.' });
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await window.journalApi.sync.rekeyAndJoinCloudKit(rekeyPassword, true);
+      setRekeyPassword('');
+      setRekeyConfirmed(false);
+      await refreshSyncAndVoice();
+      onEntriesChanged();
+      setMessage({
+        type: 'ok',
+        text: `iCloud kasasına bağlanıldı (${res.snapshot.entryCount} yerel not yedeklenip korundu, ${res.syncReport.pulled} uzak kayıt alındı).`,
+      });
+    } catch (err) {
+      setMessage({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'iCloud kasasına bağlanılamadı.',
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRestoreRollback = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setMessage(null);
+    if (!rollbackPassword) {
+      setMessage({ type: 'err', text: 'Geri dönüş yedeğinin eski parolasını girin.' });
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await window.journalApi.sync.restoreRollbackSnapshot(rollbackPassword);
+      setRollbackPassword('');
+      if (res.ok) {
+        await refreshSyncAndVoice();
+        onEntriesChanged();
+        setMessage({ type: 'ok', text: 'Kasa doğrulanmış geri dönüş yedeğinden geri yüklendi.' });
+      }
+    } catch (err) {
+      setMessage({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Geri dönüş başarısız.',
+      });
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -335,11 +581,243 @@ export function SettingsModal({
               autoComplete="off"
               disabled={busy}
             />
-            <button type="submit" className="btn btn-secondary btn-sm" disabled={busy}>
-              Dosya Seç ve İçe Aktar
-            </button>
+            <div className="settings-row">
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={handlePreviewImportVault}
+                disabled={busy}
+              >
+                Sayısal Önizle
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={handleImportVaultLossless}
+                disabled={busy}
+              >
+                Kayıpsız Birleştir
+              </button>
+              <button type="submit" className="btn btn-secondary btn-sm" disabled={busy}>
+                Standart İçe Aktar
+              </button>
+            </div>
           </form>
         </div>
+
+        <div className="settings-section">
+          <h3>
+            <Cloud size={16} />
+            <span>Uçtan Uca Şifreli Eşitleme</span>
+          </h3>
+          <p className="settings-hint">
+            Veriler cihazınızdan çıkmadan önce kasa anahtarınızla şifrelenir; sunucu düz metin
+            veya ses kaydınızı göremez.
+          </p>
+          <form className="settings-password-form" onSubmit={handleSaveSync}>
+            <select
+              value={syncKind}
+              onChange={(e) => setSyncKind(e.target.value as SyncProviderKind)}
+              disabled={busy}
+            >
+              <option value="none">Kapalı (yalnızca bu cihaz)</option>
+              <option value="webdav">WebDAV (Açık Protokol — Tüm Platformlar)</option>
+              <option value="cloudkit">iCloud / CloudKit (iOS &amp; macOS Özel Veri)</option>
+            </select>
+
+            {syncKind === 'webdav' && (
+              <>
+                <input
+                  type="url"
+                  value={davUrl}
+                  onChange={(e) => setDavUrl(e.target.value)}
+                  placeholder="https://sunucu.ornek/dav"
+                  disabled={busy}
+                />
+                <input
+                  type="text"
+                  value={davUser}
+                  onChange={(e) => setDavUser(e.target.value)}
+                  placeholder="Kullanıcı adı"
+                  disabled={busy}
+                />
+                <input
+                  type="password"
+                  value={davPass}
+                  onChange={(e) => setDavPass(e.target.value)}
+                  placeholder={davHasPass ? 'Parola kayıtlı (değiştirmek için yazın)' : 'Parola'}
+                  autoComplete="off"
+                  disabled={busy}
+                />
+                <input
+                  type="text"
+                  value={davFolder}
+                  onChange={(e) => setDavFolder(e.target.value)}
+                  placeholder="Kasa klasörü (varsayılan: gunluk-vault)"
+                  disabled={busy}
+                />
+              </>
+            )}
+
+            {syncKind === 'cloudkit' && (
+              <p className="settings-hint">
+                {syncStatus?.provisioningBlocker ??
+                  'iCloud Özel Veritabanı (iCloud.com.gunluk.mobile) yalnızca Apple Developer imzalı derleme ve aktif iCloud oturumuyla çalışır. Veriler cihazdan çıkmadan önce şifrelenir.'}
+              </p>
+            )}
+
+            <div className="settings-row">
+              <button type="submit" className="btn btn-secondary btn-sm" disabled={busy}>
+                Ayarları Kaydet
+              </button>
+              {syncStatus?.configured && (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={handleSyncNow}
+                  disabled={busy || Boolean(syncStatus.provisioningBlocker)}
+                >
+                  <RefreshCw size={14} />
+                  <span>Şimdi Eşitle</span>
+                </button>
+              )}
+            </div>
+          </form>
+
+          {syncStatus && syncStatus.configured && (
+            <p className="settings-hint">
+              Durum: {syncStatus.status}
+              {syncStatus.lastSyncAt
+                ? ` • Son eşitleme: ${new Date(syncStatus.lastSyncAt).toLocaleString('tr-TR')}`
+                : ''}
+              {syncStatus.pendingOps > 0 ? ` • Bekleyen: ${syncStatus.pendingOps}` : ''}
+            </p>
+          )}
+
+          {conflicts.length > 0 && (
+            <div className="sync-conflicts-list">
+              <p className="settings-hint">Çözülmemiş eşitleme çakışmaları ({conflicts.length}):</p>
+              {conflicts.map((c) => (
+                <div key={c.id} className="sync-conflict-card">
+                  <div>
+                    <strong>{c.localEntry.title}</strong> ↔ <strong>{c.remoteEntry.title}</strong>
+                  </div>
+                  <div className="sync-conflict-actions">
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => handleResolveConflict(c.id, 'keep_local')}
+                      disabled={busy}
+                    >
+                      Yereli Tut
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => handleResolveConflict(c.id, 'keep_remote')}
+                      disabled={busy}
+                    >
+                      Uzağı Tut
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => handleResolveConflict(c.id, 'keep_both')}
+                      disabled={busy}
+                    >
+                      İkisini de Tut
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          {status.cloudKitAvailable && (
+            <form className="settings-password-form" onSubmit={handleRekeyJoinCloudKit}>
+              <p className="settings-hint">
+                <strong>Mevcut Kasayı Başka Bir iCloud Kasasına Bağla:</strong> Önce bu cihazdaki
+                kasanın doğrulanmış şifreli geri dönüş yedeği alınır; ardından yerel notlarınız
+                korunarak diğer iCloud kasasına bağlanır.
+              </p>
+              <input
+                type="password"
+                value={rekeyPassword}
+                onChange={(e) => setRekeyPassword(e.target.value)}
+                placeholder="Diğer iCloud kasasının parolası"
+                autoComplete="off"
+                disabled={busy}
+              />
+              <label className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={rekeyConfirmed}
+                  onChange={(e) => setRekeyConfirmed(e.target.checked)}
+                  disabled={busy}
+                />
+                <span>
+                  Doğrulanmış geri dönüş yedeği alınarak mevcut kasamın iCloud kasasına bağlanmasını
+                  onaylıyorum.
+                </span>
+              </label>
+              <button
+                type="submit"
+                className="btn btn-secondary btn-sm"
+                disabled={busy || !rekeyConfirmed || !rekeyPassword}
+              >
+                Yedekle ve iCloud Kasasına Bağla
+              </button>
+            </form>
+          )}
+
+          {hasRollback && (
+            <form className="settings-password-form" onSubmit={handleRestoreRollback}>
+              <p className="settings-hint">
+                Bu cihazda doğrulanmış bir rekey geri dönüş yedeği mevcut.
+              </p>
+              <input
+                type="password"
+                value={rollbackPassword}
+                onChange={(e) => setRollbackPassword(e.target.value)}
+                placeholder="Eski kasa parolası"
+                autoComplete="off"
+                disabled={busy}
+              />
+              <button type="submit" className="btn btn-secondary btn-sm" disabled={busy}>
+                Geri Dönüş Yedeğini Yükle
+              </button>
+            </form>
+          )}
+        </div>
+
+        {voiceStats && (
+          <div className="settings-section">
+            <h3>
+              <Mic size={16} />
+              <span>Sesli Not Depolama</span>
+            </h3>
+            <p className="settings-hint">
+              {voiceStats.count} şifreli ses kaydı •{' '}
+              {(voiceStats.totalBytes / (1024 * 1024)).toFixed(2)} MB /{' '}
+              {Math.round(voiceStats.limitBytes / (1024 * 1024))} MB
+            </p>
+            {sttStatus && (
+              <p className="settings-hint">
+                Çevrimdışı Türkçe STT ({sttStatus.locale}):{' '}
+                {sttStatus.available
+                  ? `Hazır (${sttStatus.engine})`
+                  : 'Cihazda kurulu değil — ses yine de şifreli kaydedilir, transkripti elle düzenleyebilirsiniz.'}
+              </p>
+            )}
+            {sttStatus?.whisperModels && sttStatus.whisperModels.length > 0 && (
+              <p className="settings-hint">
+                İsteğe bağlı yerel Whisper modelleri (izinsiz indirilmez; MIT lisanslı):{' '}
+                {sttStatus.whisperModels
+                  .map((m) => `${m.label} [${m.installed ? 'Kurulu' : 'Kurulu değil'}]`)
+                  .join(' • ')}
+              </p>
+            )}
+          </div>
+        )}
       </div>
     </dialog>
   );

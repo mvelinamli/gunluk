@@ -55,6 +55,51 @@ export async function encryptWithKey(
   };
 }
 
+export async function encryptBytesWithKey(
+  bytes: Uint8Array,
+  key: Uint8Array,
+): Promise<EncryptedPayload> {
+  const iv = randomBytes(12);
+  const aesKey = await importAesKey(key, 'encrypt');
+  const sealed = new Uint8Array(
+    await crypto.subtle.encrypt(
+      { name: 'AES-GCM', iv: iv as BufferSource, tagLength: TAG_BYTES * 8 },
+      aesKey,
+      bytes as BufferSource,
+    ),
+  );
+  const split = sealed.length - TAG_BYTES;
+  return {
+    iv: bytesToHex(iv),
+    tag: bytesToHex(sealed.subarray(split)),
+    ciphertext: bytesToHex(sealed.subarray(0, split)),
+  };
+}
+
+export async function decryptBytesWithKey(
+  payload: EncryptedPayload,
+  key: Uint8Array,
+): Promise<Uint8Array> {
+  const iv = hexToBytes(payload.iv);
+  const tag = hexToBytes(payload.tag);
+  const ciphertext = hexToBytes(payload.ciphertext);
+  const sealed = new Uint8Array(ciphertext.length + tag.length);
+  sealed.set(ciphertext, 0);
+  sealed.set(tag, ciphertext.length);
+  const aesKey = await importAesKey(key, 'decrypt');
+  return new Uint8Array(
+    await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: iv as BufferSource, tagLength: TAG_BYTES * 8 },
+      aesKey,
+      sealed as BufferSource,
+    ),
+  );
+}
+
+export async function sha256Hex(bytes: Uint8Array): Promise<string> {
+  return bytesToHex(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes as BufferSource)));
+}
+
 export async function decryptWithKey(
   payload: EncryptedPayload,
   key: Uint8Array,

@@ -1,0 +1,29 @@
+# Yalnızca izole Günlük Test macOS paketi içindir; üretim electron-builder.yml'yi değiştirmez.
+appId: com.gunluk.desktop.test
+productName: Gunluk Test
+asar: true
+copyright: Copyright © 2026 Günlük Test
+directories:
+  output: release-test
+  buildResources: build
+files:
+  - dist/**/*
+  - dist-electron/**/*
+  - package.json
+extraResources:
+  - from: macos/bin
+    to: macos/bin
+    filter:
+      - gunluk-cloudkit-helper
+      - gunluk-stt-helper
+mac:
+  category: public.app-category.productivity
+  target:
+    - dir
+  entitlements: build/entitlements.mac.test.plist
+  entitlementsInherit: build/entitlements.mac.test.plist
+  extendInfo:
+    NSMicrophoneUsageDescription: Yalnızca siz başlattığınızda Günlük Test notlarına şifreli ses kaydı eklemek için mikrofon kullanılır.
+    NSSpeechRecognitionUsageDescription: Günlük Test sesli notlarını cihaz üzerinde Türkçe metne dönüştürmek için konuşma tanıma kullanılır.
+  hardenedRuntime: true
+  gatekeeperAssess: false

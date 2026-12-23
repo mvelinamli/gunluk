@@ -1,15 +1,26 @@
 import { useState } from 'react';
-import { BookOpen, Edit3, Plus, Trash2 } from 'lucide-react';
+import { BookOpen, Edit3, Mic, Plus, Trash2 } from 'lucide-react';
 import { formatTurkishDateLong, formatTurkishTime } from '../utils/date';
 import { EntryEditor } from './EntryEditor';
 import { ConfirmDialog } from './ConfirmDialog';
-import type { JournalEntry } from '../types/journal';
+import { VoiceAudioPlayer } from './VoiceNoteControls';
+import type { JournalEntry, VoiceAttachmentMeta } from '../types/journal';
 
 interface DayPanelProps {
   selectedDate: string;
   entries: JournalEntry[];
-  onCreate: (payload: { date: string; title: string; body: string }) => Promise<void>;
-  onUpdate: (payload: { id: string; title: string; body: string }) => Promise<void>;
+  onCreate: (payload: {
+    date: string;
+    title: string;
+    body: string;
+    voiceNote?: VoiceAttachmentMeta | null;
+  }) => Promise<void>;
+  onUpdate: (payload: {
+    id: string;
+    title: string;
+    body: string;
+    voiceNote?: VoiceAttachmentMeta | null;
+  }) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
 }
 
@@ -35,13 +46,24 @@ export function DayPanel({
     date: string;
     title: string;
     body: string;
+    voiceNote?: VoiceAttachmentMeta | null;
   }) => {
     if (payload.id) {
-      await onUpdate({ id: payload.id, title: payload.title, body: payload.body });
+      await onUpdate({
+        id: payload.id,
+        title: payload.title,
+        body: payload.body,
+        voiceNote: payload.voiceNote,
+      });
       setActiveEntryId(payload.id);
       setMode('read');
     } else {
-      await onCreate({ date: payload.date, title: payload.title, body: payload.body });
+      await onCreate({
+        date: payload.date,
+        title: payload.title,
+        body: payload.body,
+        voiceNote: payload.voiceNote,
+      });
       setMode('list');
     }
   };
@@ -129,6 +151,7 @@ export function DayPanel({
               <span>• Son düzenleme: {formatTurkishTime(activeEntry.updatedAt)}</span>
             )}
           </div>
+          {activeEntry.voiceNote && <VoiceAudioPlayer voiceNote={activeEntry.voiceNote} />}
           <div className="reader-body">{activeEntry.body}</div>
         </article>
       )}
@@ -152,7 +175,10 @@ export function DayPanel({
                   }}
                 >
                   <div className="entry-card-top">
-                    <h3 className="entry-card-title">{entry.title}</h3>
+                    <h3 className="entry-card-title">
+                      {entry.voiceNote && <Mic size={13} style={{ marginRight: 5 }} />}
+                      {entry.title}
+                    </h3>
                     <span className="entry-card-time">
                       {formatTurkishTime(entry.createdAt)}
                     </span>

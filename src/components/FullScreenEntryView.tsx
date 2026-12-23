@@ -3,14 +3,21 @@ import { ArrowLeft, Calendar, Edit3, Trash2 } from 'lucide-react';
 import { formatTurkishDateLong, formatTurkishTime } from '../utils/date';
 import { EntryEditor } from './EntryEditor';
 import { ConfirmDialog } from './ConfirmDialog';
-import type { JournalEntry } from '../types/journal';
+import { VoiceAudioPlayer } from './VoiceNoteControls';
+import type { JournalEntry, VoiceAttachmentMeta } from '../types/journal';
 
 interface FullScreenEntryViewProps {
   dateKey: string;
   entry: JournalEntry | null;
   initialMode: 'read' | 'edit' | 'create';
   isMac: boolean;
-  onSave: (payload: { id?: string; date: string; title: string; body: string }) => Promise<void>;
+  onSave: (payload: {
+    id?: string;
+    date: string;
+    title: string;
+    body: string;
+    voiceNote?: VoiceAttachmentMeta | null;
+  }) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
   onBack: () => void;
 }
@@ -46,6 +53,7 @@ export function FullScreenEntryView({
     date: string;
     title: string;
     body: string;
+    voiceNote?: VoiceAttachmentMeta | null;
   }) => {
     await onSave(payload);
     onBack();
@@ -106,6 +114,7 @@ export function FullScreenEntryView({
                   <span>• Son düzenleme: {formatTurkishTime(entry.updatedAt)}</span>
                 )}
               </div>
+              {entry.voiceNote && <VoiceAudioPlayer voiceNote={entry.voiceNote} />}
               <div className="fullscreen-reader-body">{entry.body}</div>
             </article>
           ) : (

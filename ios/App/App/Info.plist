@@ -22,6 +22,10 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Günlüğünüzün kilidini parola yazmadan açmak için Face ID kullanılır.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Yalnızca siz başlattığınızda günlük notlarına şifreli ses kaydı eklemek için mikrofon kullanılır.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Sesli notlarınızı cihaz üzerinde Türkçe metne dönüştürmek için konuşma tanıma kullanılır.</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>LSRequiresIPhoneOS</key>

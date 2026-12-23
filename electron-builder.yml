@@ -9,12 +9,23 @@ files:
   - dist/**/*
   - dist-electron/**/*
   - package.json
+extraResources:
+  - from: macos/bin
+    to: macos/bin
+    filter:
+      - gunluk-cloudkit-helper
+      - gunluk-stt-helper
 mac:
   category: public.app-category.productivity
   target:
     - dmg
     - zip
-  hardenedRuntime: false
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  extendInfo:
+    NSMicrophoneUsageDescription: Yalnızca siz başlattığınızda günlük notlarına şifreli ses kaydı eklemek için mikrofon kullanılır.
+    NSSpeechRecognitionUsageDescription: Sesli notlarınızı cihaz üzerinde Türkçe metne dönüştürmek için konuşma tanıma kullanılır.
+  hardenedRuntime: true
   gatekeeperAssess: false
 win:
   target:

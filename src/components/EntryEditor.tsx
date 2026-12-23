@@ -2,18 +2,29 @@ import { useState } from 'react';
 import { AlertCircle, Calendar, Check, FileText, X } from 'lucide-react';
 import { formatTurkishDateLong, formatTurkishTime } from '../utils/date';
 import { validatePlainTextInput } from '../utils/textOnly';
-import type { JournalEntry } from '../types/journal';
+import { VoiceNoteRecorder } from './VoiceNoteControls';
+import type { JournalEntry, VoiceAttachmentMeta } from '../types/journal';
 
 interface EntryEditorProps {
   dateKey: string;
   initialEntry?: JournalEntry | null;
-  onSave: (payload: { id?: string; date: string; title: string; body: string }) => Promise<void>;
+  onSave: (payload: {
+    id?: string;
+    date: string;
+    title: string;
+    body: string;
+    voiceNote?: VoiceAttachmentMeta | null;
+  }) => Promise<void>;
   onCancel: () => void;
 }
 
 export function EntryEditor({ dateKey, initialEntry, onSave, onCancel }: EntryEditorProps) {
   const [title, setTitle] = useState(initialEntry?.title ?? '');
   const [body, setBody] = useState(initialEntry?.body ?? '');
+  const [voiceNote, setVoiceNote] = useState<VoiceAttachmentMeta | null>(
+    initialEntry?.voiceNote ?? null,
+  );
+  const [tempVoiceId, setTempVoiceId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -80,7 +91,17 @@ export function EntryEditor({ dateKey, initialEntry, onSave, onCancel }: EntryEd
       setTitle(value);
     } else {
       setBody(value);
+      if (voiceNote && voiceNote.transcriptStatus !== 'edited') {
+        setVoiceNote({ ...voiceNote, transcriptStatus: 'edited' });
+      }
     }
+  };
+
+  const handleCancel = () => {
+    if (tempVoiceId) {
+      void window.journalApi.voice.deleteAudio(tempVoiceId).catch(() => undefined);
+    }
+    onCancel();
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -92,8 +113,8 @@ export function EntryEditor({ dateKey, initialEntry, onSave, onCancel }: EntryEd
       setNotice('Lütfen bir başlık yazın.');
       return;
     }
-    if (!trimmedBody) {
-      setNotice('Lütfen günlük metninizi yazın.');
+    if (!trimmedBody && !voiceNote) {
+      setNotice('Lütfen günlük metninizi yazın veya sesli not kaydedin.');
       return;
     }
 
@@ -102,10 +123,12 @@ export function EntryEditor({ dateKey, initialEntry, onSave, onCancel }: EntryEd
       setNotice(titleCheck.reason ?? 'Başlıkta yalnızca düz metin kullanılabilir.');
       return;
     }
-    const bodyCheck = validatePlainTextInput(trimmedBody);
-    if (!bodyCheck.valid) {
-      setNotice(bodyCheck.reason ?? 'Gövdede yalnızca düz metin kullanılabilir.');
-      return;
+    if (trimmedBody) {
+      const bodyCheck = validatePlainTextInput(trimmedBody);
+      if (!bodyCheck.valid) {
+        setNotice(bodyCheck.reason ?? 'Gövdede yalnızca düz metin kullanılabilir.');
+        return;
+      }
     }
 
     setSaving(true);
@@ -116,7 +139,9 @@ export function EntryEditor({ dateKey, initialEntry, onSave, onCancel }: EntryEd
         date: initialEntry?.date ?? dateKey,
         title: trimmedTitle,
         body: trimmedBody,
+        voiceNote,
       });
+      setTempVoiceId(null);
     } catch (err) {
       setNotice(err instanceof Error ? err.message : 'Günlük kaydedilemedi.');
     } finally {
@@ -165,6 +190,30 @@ export function EntryEditor({ dateKey, initialEntry, onSave, onCancel }: EntryEd
           disabled={saving}
         />
 
+        <VoiceNoteRecorder
+          voiceNote={voiceNote}
+          disabled={saving}
+          onAttached={(meta, isNewTemp) => {
+            if (tempVoiceId && tempVoiceId !== meta.id) {
+              void window.journalApi.voice.deleteAudio(tempVoiceId).catch(() => undefined);
+            }
+            setVoiceNote(meta);
+            if (isNewTemp) {
+              setTempVoiceId(meta.id);
+            }
+          }}
+          onRemove={() => {
+            if (tempVoiceId && voiceNote?.id === tempVoiceId) {
+              void window.journalApi.voice.deleteAudio(tempVoiceId).catch(() => undefined);
+              setTempVoiceId(null);
+            }
+            setVoiceNote(null);
+          }}
+          onTranscript={(text) => {
+            setBody((prev) => (prev.trim() ? `${prev.trim()}\n${text}` : text));
+          }}
+        />
+
         <textarea
           className="editor-body-input"
           value={body}
@@ -172,7 +221,7 @@ export function EntryEditor({ dateKey, initialEntry, onSave, onCancel }: EntryEd
           onPaste={(e) => handlePaste(e, 'body')}
           onDrop={handleDrop}
           onDragOver={(e) => e.preventDefault()}
-          placeholder="Bugün neler düşündün? (Yalnızca düz metin)"
+          placeholder="Bugün neler düşündün? (Düz metin veya düzenlenebilir Türkçe transkript)"
           disabled={saving}
         />
       </div>
@@ -182,7 +231,12 @@ export function EntryEditor({ dateKey, initialEntry, onSave, onCancel }: EntryEd
           {wordCount} kelime • {body.length} karakter
         </span>
         <div className="editor-actions">
-          <button type="button" className="btn btn-secondary" onClick={onCancel} disabled={saving}>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={handleCancel}
+            disabled={saving}
+          >
             <X size={16} />
             <span>İptal</span>
           </button>

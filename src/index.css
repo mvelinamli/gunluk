@@ -1774,3 +1774,94 @@ dialog.modal-dialog .modal-card {
     align-self: stretch;
   }
 }
+
+/* Sesli not ve şifreli eşitleme bileşenleri */
+.voice-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(128, 128, 128, 0.22);
+  background: rgba(128, 128, 128, 0.06);
+}
+
+.voice-box-row,
+.voice-recording-bar,
+.voice-attached-row,
+.voice-player,
+.voice-player-meta,
+.sync-conflict-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.voice-rec-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #dc2626;
+}
+
+.voice-audio-el {
+  height: 32px;
+  max-width: 100%;
+}
+
+.voice-privacy-hint,
+.voice-notice,
+.voice-error-text {
+  margin: 0;
+  font-size: 12px;
+  opacity: 0.78;
+}
+
+.voice-error-text {
+  color: #dc2626;
+  opacity: 1;
+}
+
+.sync-conflicts-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.sync-conflict-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(128, 128, 128, 0.25);
+}
+
+.lock-mode-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 4px;
+  margin-bottom: 14px;
+  border-radius: 10px;
+  background: rgba(128, 128, 128, 0.12);
+}
+
+.lock-mode-btn {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  padding: 8px 10px;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.lock-mode-btn.is-active {
+  background: rgba(255, 255, 255, 0.9);
+  color: #111827;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}

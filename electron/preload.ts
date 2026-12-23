@@ -1,4 +1,8 @@
 import { contextBridge, ipcRenderer } from 'electron';
+import type { SyncConflictRecord } from './vaultCore';
+import type { ConflictResolution, SyncReport } from './syncCore';
+import type { VoiceAttachmentMeta } from './voiceCore';
+import type { VoiceSaveInfo, VoiceStorageStats } from './storage';
 
 export interface AuthStatus {
   initialized: boolean;
@@ -8,6 +12,7 @@ export interface AuthStatus {
   autoLockMinutes: number;
   dataDir: string;
   platform: string;
+  cloudKitAvailable?: boolean;
 }
 
 export interface JournalEntry {
@@ -17,6 +22,9 @@ export interface JournalEntry {
   body: string;
   createdAt: string;
   updatedAt: string;
+  revision?: number;
+  deviceId?: string;
+  voiceNote?: VoiceAttachmentMeta;
 }
 
 contextBridge.exposeInMainWorld('journalApi', {
@@ -24,6 +32,11 @@ contextBridge.exposeInMainWorld('journalApi', {
     status: (): Promise<AuthStatus> => ipcRenderer.invoke('auth:status'),
     setup: (password: string, enableBiometric: boolean): Promise<AuthStatus> =>
       ipcRenderer.invoke('auth:setup', { password, enableBiometric }),
+    joinCloudKit: (
+      password: string,
+      enableBiometric: boolean,
+    ): Promise<{ status: AuthStatus; syncReport: SyncReport }> =>
+      ipcRenderer.invoke('auth:joinCloudKit', { password, enableBiometric }),
     unlockPassword: (
       password: string,
     ): Promise<{ ok: boolean; status: AuthStatus }> =>
@@ -55,11 +68,13 @@ contextBridge.exposeInMainWorld('journalApi', {
       date?: string;
       title: string;
       body: string;
+      voiceNote?: VoiceAttachmentMeta | null;
     }): Promise<JournalEntry> => ipcRenderer.invoke('journal:create', payload),
     update: (payload: {
       id: string;
       title: string;
       body: string;
+      voiceNote?: VoiceAttachmentMeta | null;
     }): Promise<JournalEntry> => ipcRenderer.invoke('journal:update', payload),
     delete: (id: string): Promise<{ ok: boolean }> =>
       ipcRenderer.invoke('journal:delete', id),
@@ -69,7 +84,51 @@ contextBridge.exposeInMainWorld('journalApi', {
       ipcRenderer.invoke('journal:exportVault'),
     importVault: (
       password: string,
-    ): Promise<{ canceled: boolean; added?: number; updated?: number; unchanged?: number }> =>
-      ipcRenderer.invoke('journal:importVault', password),
+    ): Promise<{
+      canceled: boolean;
+      added?: number;
+      updated?: number;
+      unchanged?: number;
+      conflictsKeptBoth?: number;
+      voiceImported?: number;
+      voiceSkipped?: number;
+    }> => ipcRenderer.invoke('journal:importVault', password),
+    previewImportVault: (password: string) =>
+      ipcRenderer.invoke('journal:previewImportVault', password),
+    importVaultLossless: (password: string) =>
+      ipcRenderer.invoke('journal:importVaultLossless', password),
+  },
+  voice: {
+    saveAudio: (audioBase64: string, info: VoiceSaveInfo): Promise<VoiceAttachmentMeta> =>
+      ipcRenderer.invoke('voice:saveAudio', { audioBase64, info }),
+    loadAudio: (id: string): Promise<{ audioBase64: string; mimeType: string }> =>
+      ipcRenderer.invoke('voice:loadAudio', id),
+    deleteAudio: (id: string): Promise<{ ok: boolean }> =>
+      ipcRenderer.invoke('voice:deleteAudio', id),
+    getStats: (): Promise<VoiceStorageStats> => ipcRenderer.invoke('voice:getStats'),
+    getSttStatus: () => ipcRenderer.invoke('voice:getSttStatus'),
+    transcribeLocal: (
+      audioBase64: string,
+      mimeType: string,
+      locale = 'tr-TR',
+    ): Promise<{ text: string; engine: string; locale: string }> =>
+      ipcRenderer.invoke('voice:transcribeLocal', { audioBase64, mimeType, locale }),
+  },
+  sync: {
+    getStatus: () => ipcRenderer.invoke('sync:getStatus'),
+    getConfig: () => ipcRenderer.invoke('sync:getConfig'),
+    saveConfig: (config: unknown) => ipcRenderer.invoke('sync:saveConfig', config),
+    syncNow: (): Promise<SyncReport> => ipcRenderer.invoke('sync:syncNow'),
+    listConflicts: (): Promise<SyncConflictRecord[]> => ipcRenderer.invoke('sync:listConflicts'),
+    resolveConflict: (
+      conflictId: string,
+      resolution: ConflictResolution,
+    ): Promise<{ ok: boolean }> =>
+      ipcRenderer.invoke('sync:resolveConflict', { conflictId, resolution }),
+    rekeyAndJoinCloudKit: (remotePassword: string, confirmedExplicitly: boolean) =>
+      ipcRenderer.invoke('sync:rekeyAndJoinCloudKit', { remotePassword, confirmedExplicitly }),
+    hasRollbackSnapshot: (): Promise<boolean> => ipcRenderer.invoke('sync:hasRollbackSnapshot'),
+    restoreRollbackSnapshot: (oldPassword: string): Promise<{ ok: boolean }> =>
+      ipcRenderer.invoke('sync:restoreRollbackSnapshot', oldPassword),
   },
 });

@@ -35,6 +35,14 @@ export const deviceFileStore: FileStore = {
     // Yazma sırasında uygulama kapanmışsa asıl dosya eksik, geçici dosya tam olabilir.
     return (await readOrNull(path)) ?? (await readOrNull(`${path}.tmp`));
   },
+  async remove(name) {
+    const path = `${DATA_FOLDER}/${name}`;
+    for (const target of [path, `${path}.tmp`]) {
+      await Filesystem.deleteFile({ path: target, directory: Directory.Library }).catch(
+        () => undefined,
+      );
+    }
+  },
   async write(name, content) {
     const path = `${DATA_FOLDER}/${name}`;
     const tempPath = `${path}.tmp`;

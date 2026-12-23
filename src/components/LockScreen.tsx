@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { BookLock, Eye, EyeOff, Fingerprint, KeyRound, ShieldCheck } from 'lucide-react';
+import { BookLock, CloudDownload, Eye, EyeOff, Fingerprint, KeyRound, ShieldCheck } from 'lucide-react';
 import type { AuthStatus } from '../types/journal';
 
 interface LockScreenProps {
@@ -10,6 +10,7 @@ interface LockScreenProps {
 export function LockScreen({ status, onAuthenticated }: LockScreenProps) {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [setupMode, setSetupMode] = useState<'create' | 'join'>('create');
   const [enableBiometric, setEnableBiometric] = useState(status.biometricAvailable);
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -80,6 +81,27 @@ export function LockScreen({ status, onAuthenticated }: LockScreenProps) {
     }
   };
 
+  const handleJoinCloudKitSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+
+    if (!password) {
+      setError('Lütfen mevcut kasanızın parolasını girin.');
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const result = await window.journalApi.auth.joinCloudKit(password, enableBiometric);
+      setPassword('');
+      onAuthenticated(result.status);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'iCloud kasasına katılınamadı.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleUnlockSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -113,15 +135,52 @@ export function LockScreen({ status, onAuthenticated }: LockScreenProps) {
         </div>
 
         <h1 className="lock-title">
-          {status.initialized ? 'Günlük Kilitli' : 'Günlüğünüzü Oluşturun'}
+          {status.initialized
+            ? 'Günlük Kilitli'
+            : setupMode === 'join'
+              ? 'Mevcut iCloud Kasasına Katıl'
+              : 'Günlüğünüzü Oluşturun'}
         </h1>
         <p className="lock-subtitle">
           {status.initialized
             ? status.biometricEnabled
               ? `Notlarınıza erişmek için parolanızı girin veya ${biometricLabel} kullanın.`
               : 'Notlarınıza erişmek için parolanızı girin.'
-            : 'Tüm günlükleriniz yalnızca bu cihazda, AES-256 ile şifrelenerek saklanır.'}
+            : setupMode === 'join'
+              ? 'Diğer cihazınızdaki iCloud kasanızın parolasını girin. Anahtarınız doğrulanır ve şifreli notlarınız bu cihaza indirilir.'
+              : 'Tüm günlükleriniz yalnızca bu cihazda, AES-256 ile şifrelenerek saklanır.'}
         </p>
+
+        {!status.initialized && status.cloudKitAvailable && (
+          <div className="lock-mode-switch" role="tablist" aria-label="Kurulum seçeneği">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={setupMode === 'create'}
+              className={`lock-mode-btn ${setupMode === 'create' ? 'is-active' : ''}`}
+              disabled={busy}
+              onClick={() => {
+                setSetupMode('create');
+                setError(null);
+              }}
+            >
+              Yeni Kasa
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={setupMode === 'join'}
+              className={`lock-mode-btn ${setupMode === 'join' ? 'is-active' : ''}`}
+              disabled={busy}
+              onClick={() => {
+                setSetupMode('join');
+                setError(null);
+              }}
+            >
+              iCloud Kasasına Katıl
+            </button>
+          </div>
+        )}
 
         {status.initialized ? (
           <form className="lock-form" onSubmit={handleUnlockSubmit}>
@@ -170,6 +229,54 @@ export function LockScreen({ status, onAuthenticated }: LockScreenProps) {
                 <span>{biometricLabel} ile Aç</span>
               </button>
             )}
+          </form>
+        ) : setupMode === 'join' ? (
+          <form className="lock-form" onSubmit={handleJoinCloudKitSubmit}>
+            <div className="input-group">
+              <label htmlFor="join-password">Mevcut Kasa Parolası</label>
+              <div className="password-field">
+                <input
+                  id="join-password"
+                  type={showPassword ? 'text' : 'password'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Diğer cihazdaki kasa parolanız"
+                  autoFocus
+                  disabled={busy}
+                />
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? 'Parolayı gizle' : 'Parolayı göster'}
+                >
+                  {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                </button>
+              </div>
+            </div>
+
+            {status.biometricAvailable && (
+              <label className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={enableBiometric}
+                  onChange={(e) => setEnableBiometric(e.target.checked)}
+                  disabled={busy}
+                />
+                <span>{biometricLabel} ile hızlı girişi etkinleştir</span>
+              </label>
+            )}
+
+            {error && (
+              <p className="form-error" role="alert">
+                {error}
+              </p>
+            )}
+
+            <button type="submit" className="btn btn-primary btn-full" disabled={busy}>
+              <CloudDownload size={18} />
+              <span>{busy ? 'Bağlanıyor ve Eşitleniyor...' : 'iCloud Kasasına Katıl'}</span>
+            </button>
           </form>
         ) : (
           <form className="lock-form" onSubmit={handleSetupSubmit}>

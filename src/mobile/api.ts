@@ -1,7 +1,22 @@
 // Electron'daki preload + ana süreç ikilisinin mobil karşılığı: arayüzün kullandığı
 // window.journalApi sözleşmesini Capacitor üzerinde uygular.
 import { App as CapacitorApp } from '@capacitor/app';
-import type { AuthStatus, JournalApi } from '../types/journal';
+import { joinExistingCloudKitVault, rekeyAndJoinCloudKitVault } from '../../electron/cloudkitJoin';
+import { SyncEngine } from '../../electron/syncCore';
+import {
+  CLOUDKIT_PROVISIONING_MESSAGE,
+  CloudKitPrivateSyncProvider,
+  WebDavSyncProvider,
+} from '../../electron/syncProviders';
+import { transcribeWithPrivacyPolicy } from '../../electron/voiceCore';
+import { createCapacitorCloudKitBridge } from './cloudkitBridge';
+import { createCapacitorOnDeviceSttProvider } from './sttBridge';
+import type {
+  AuthStatus,
+  JournalApi,
+  SyncConfigInput,
+  SyncStatusInfo,
+} from '../types/journal';
 import {
   deviceBiometricStore,
   deviceFileStore,
@@ -13,6 +28,32 @@ import {
 } from './platform';
 import { MobileJournalStorage } from './storage';
 
+interface StoredSyncConfig {
+  kind: 'none' | 'webdav' | 'cloudkit';
+  baseUrl?: string;
+  username?: string;
+  password?: string;
+  vaultFolder?: string;
+}
+
+function base64ToBytes(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) {
+    out[i] = bin.charCodeAt(i);
+  }
+  return out;
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let bin = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(bin);
+}
+
 /** Android geri tuşu için arayüze gönderilen, iptal edilebilir olay. */
 export const BACK_EVENT = 'gunluk:back';
 
@@ -23,6 +64,7 @@ function todayStamp(): string {
 export function createMobileJournalApi(): JournalApi {
   const storage = new MobileJournalStorage(deviceFileStore, deviceBiometricStore);
   const lockListeners = new Set<() => void>();
+  let joinInFlight = false;
   // Dosya seçici, paylaşım sayfası ve biyometri penceresi uygulamayı kısa süreliğine
   // arka plana alır; bu sırada kasanın kilitlenmemesi gerekir.
   let systemSheetOpen = 0;
@@ -56,6 +98,7 @@ export function createMobileJournalApi(): JournalApi {
         : 'Tarayıcının bu siteye ayırdığı yerel depolama',
       platform: platformName,
       biometricLabel: biometric.label,
+      cloudKitAvailable: createCapacitorCloudKitBridge() !== null,
     };
   };
 
@@ -80,8 +123,33 @@ export function createMobileJournalApi(): JournalApi {
     auth: {
       status: getStatus,
       setup: async (password, enableBiometric) => {
+        if (joinInFlight) {
+          throw new Error('iCloud katılma işlemi sürerken yeni kasa oluşturulamaz.');
+        }
         await withSystemSheet(() => storage.setup(password, enableBiometric));
         return getStatus();
+      },
+      joinCloudKit: async (password, enableBiometric) => {
+        if (joinInFlight) {
+          throw new Error('Katılma işlemi zaten sürüyor.');
+        }
+        joinInFlight = true;
+        try {
+          const { available } = await getBiometricInfo();
+          const { syncReport } = await withSystemSheet(() =>
+            joinExistingCloudKitVault({
+              password,
+              enableBiometric,
+              bridge: createCapacitorCloudKitBridge(),
+              storage,
+              newId: () => crypto.randomUUID(),
+              biometricAvailable: available,
+            }),
+          );
+          return { status: await getStatus(), syncReport };
+        } finally {
+          joinInFlight = false;
+        }
       },
       unlockPassword: async (password) => {
         const ok = await storage.unlockWithPassword(password);
@@ -179,6 +247,201 @@ export function createMobileJournalApi(): JournalApi {
           }
           return { canceled: false, ...(await storage.importBundle(raw, password)) };
         });
+      },
+      previewImportVault: (password) => {
+        if (!storage.isUnlocked()) {
+          return Promise.reject(new Error('Kasa kilitli. Devam etmek için kilidi açın.'));
+        }
+        return withSystemSheet(async () => {
+          const raw = await pickTextFile();
+          if (raw === null) {
+            return { canceled: true };
+          }
+          return { canceled: false, preview: await storage.previewBundleImport(raw, password) };
+        });
+      },
+      importVaultLossless: (password) => {
+        if (!storage.isUnlocked()) {
+          return Promise.reject(new Error('Kasa kilitli. Devam etmek için kilidi açın.'));
+        }
+        return withSystemSheet(async () => {
+          const raw = await pickTextFile();
+          if (raw === null) {
+            return { canceled: true };
+          }
+          return { canceled: false, ...(await storage.importBundleLossless(raw, password)) };
+        });
+      },
+    },
+    voice: {
+      saveAudio: (audioBase64, info) => storage.saveVoiceAudio(base64ToBytes(audioBase64), info),
+      loadAudio: async (id) => {
+        const { bytes, mimeType } = await storage.loadVoiceAudio(id);
+        return { audioBase64: bytesToBase64(bytes), mimeType };
+      },
+      deleteAudio: async (id) => {
+        await storage.deleteVoiceAudio(id);
+        return { ok: true };
+      },
+      getStats: () => storage.getVoiceStorageStats(),
+      getSttStatus: async () => {
+        const provider = createCapacitorOnDeviceSttProvider();
+        const locale = 'tr-TR';
+        const available = await provider.isAvailable(locale);
+        return {
+          available,
+          engine: available ? provider.id : 'none',
+          locale,
+        };
+      },
+      transcribeLocal: async (audioBase64, mimeType, locale = 'tr-TR') => {
+        if (!storage.isUnlocked()) {
+          throw new Error('Kasa kilitli. Devam etmek için kilidi açın.');
+        }
+        const provider = createCapacitorOnDeviceSttProvider();
+        return transcribeWithPrivacyPolicy([provider], base64ToBytes(audioBase64), mimeType, {
+          locale,
+          isOnline: false,
+          allowCloudFallback: false,
+        });
+      },
+    },
+    sync: {
+      getStatus: async (): Promise<SyncStatusInfo> => {
+        const cfg = (await storage.loadSyncConfig<StoredSyncConfig>()) ?? { kind: 'none' as const };
+        const [sync, conflicts] = await Promise.all([
+          storage.getSyncState(),
+          storage.listConflicts(),
+        ]);
+        const iosCloudKitReady =
+          cfg.kind === 'cloudkit' ? createCapacitorCloudKitBridge() !== null : true;
+        return {
+          configured: cfg.kind !== 'none',
+          kind: cfg.kind,
+          status: cfg.kind === 'cloudkit' && !iosCloudKitReady ? 'blocked' : sync.status,
+          lastSyncAt: sync.lastSyncAt,
+          pendingOps: sync.outbox.length,
+          conflictCount: conflicts.length,
+          lastError: sync.lastError,
+          provisioningBlocker:
+            cfg.kind === 'cloudkit' && !iosCloudKitReady
+              ? CLOUDKIT_PROVISIONING_MESSAGE
+              : undefined,
+        };
+      },
+      getConfig: async () => {
+        const cfg = (await storage.loadSyncConfig<StoredSyncConfig>()) ?? { kind: 'none' as const };
+        return {
+          kind: cfg.kind,
+          baseUrl: cfg.baseUrl,
+          username: cfg.username,
+          vaultFolder: cfg.vaultFolder,
+          hasPassword: Boolean(cfg.password),
+        };
+      },
+      saveConfig: async (input: SyncConfigInput) => {
+        if (input.kind === 'none') {
+          await storage.clearSyncConfig();
+        } else {
+          const existing = await storage.loadSyncConfig<StoredSyncConfig>();
+          const next: StoredSyncConfig = {
+            kind: input.kind,
+            baseUrl: input.baseUrl?.trim(),
+            username: input.username?.trim(),
+            password: input.password ? input.password : existing?.password,
+            vaultFolder: input.vaultFolder?.trim() || 'gunluk-vault',
+          };
+          if (next.kind === 'webdav') {
+            if (!next.baseUrl || !next.username || !next.password) {
+              throw new Error('WebDAV için sunucu adresi, kullanıcı adı ve parola gereklidir.');
+            }
+            new WebDavSyncProvider(
+              {
+                baseUrl: next.baseUrl,
+                username: next.username,
+                password: next.password,
+                vaultFolder: next.vaultFolder,
+              },
+              fetch as never,
+            );
+          }
+          await storage.saveSyncConfig(next);
+        }
+        const cfg = (await storage.loadSyncConfig<StoredSyncConfig>()) ?? { kind: 'none' as const };
+        const [sync, conflicts] = await Promise.all([
+          storage.getSyncState(),
+          storage.listConflicts(),
+        ]);
+        const iosCloudKitReady =
+          cfg.kind === 'cloudkit' ? createCapacitorCloudKitBridge() !== null : true;
+        return {
+          configured: cfg.kind !== 'none',
+          kind: cfg.kind,
+          status: cfg.kind === 'cloudkit' && !iosCloudKitReady ? 'blocked' : sync.status,
+          lastSyncAt: sync.lastSyncAt,
+          pendingOps: sync.outbox.length,
+          conflictCount: conflicts.length,
+          lastError: sync.lastError,
+          provisioningBlocker:
+            cfg.kind === 'cloudkit' && !iosCloudKitReady
+              ? CLOUDKIT_PROVISIONING_MESSAGE
+              : undefined,
+        };
+      },
+      syncNow: async () => {
+        const cfg = await storage.loadSyncConfig<StoredSyncConfig>();
+        if (!cfg || cfg.kind === 'none') {
+          throw new Error('Eşitleme yapılandırılmamış.');
+        }
+        const provider =
+          cfg.kind === 'cloudkit'
+            ? new CloudKitPrivateSyncProvider(createCapacitorCloudKitBridge())
+            : new WebDavSyncProvider(
+                {
+                  baseUrl: cfg.baseUrl ?? '',
+                  username: cfg.username ?? '',
+                  password: cfg.password ?? '',
+                  vaultFolder: cfg.vaultFolder,
+                },
+                fetch as never,
+              );
+        const engine = new SyncEngine({
+          provider,
+          adapter: storage.createSyncAdapter(),
+          crypto: storage.createSyncCrypto(),
+          deviceId: await storage.getDeviceId(),
+          newId: () => crypto.randomUUID(),
+        });
+        return engine.syncOnce();
+      },
+      listConflicts: () => storage.listConflicts(),
+      resolveConflict: async (conflictId, resolution) => {
+        await storage.resolveConflict(conflictId, resolution);
+        return { ok: true };
+      },
+      rekeyAndJoinCloudKit: async (remotePassword, confirmedExplicitly) => {
+        if (joinInFlight) {
+          throw new Error('Katılma işlemi zaten sürüyor.');
+        }
+        joinInFlight = true;
+        try {
+          return await withSystemSheet(() =>
+            rekeyAndJoinCloudKitVault({
+              remotePassword,
+              confirmedExplicitly,
+              bridge: createCapacitorCloudKitBridge(),
+              storage,
+              newId: () => crypto.randomUUID(),
+            }),
+          );
+        } finally {
+          joinInFlight = false;
+        }
+      },
+      hasRollbackSnapshot: () => storage.hasRollbackSnapshot(),
+      restoreRollbackSnapshot: async (oldPassword) => {
+        const ok = await storage.restoreFromRollbackSnapshot(oldPassword);
+        return { ok };
       },
     },
   };

@@ -16,7 +16,11 @@
     "mobile:sync": "vite build && cap sync",
     "mobile:ios": "npm run mobile:sync && cap open ios",
     "mobile:android": "npm run mobile:sync && cap run android",
-    "mobile:apk": "npm run mobile:sync && cd android && ./gradlew assembleDebug"
+    "mobile:apk": "npm run mobile:sync && cd android && ./gradlew assembleDebug",
+    "macos:helpers": "mkdir -p macos/bin && swiftc -O -framework CloudKit macos/CloudKitHelper/main.swift -o macos/bin/gunluk-cloudkit-helper && swiftc -O -framework Speech macos/OnDeviceSttHelper/main.swift -o macos/bin/gunluk-stt-helper",
+    "dev:test": "GUNLUK_TEST_MODE=1 npm run dev",
+    "package:mac:test": "npm run build && npm run macos:helpers && npx electron-builder --config electron-builder.test.yml --mac dir",
+    "build:ios:test": "xcodebuild -project ios/App/App.xcodeproj -scheme App -sdk iphoneos -configuration DebugTest -derivedDataPath /tmp/gunluk-ios-test-dd CODE_SIGNING_ALLOWED=NO build"
   },
   "keywords": [
     "journal",
